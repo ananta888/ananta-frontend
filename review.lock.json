@@ -7,9 +7,9 @@
   "project": "ananta-frontend",
   "requires": {
     "ananta-contracts": {
-      "revision": "f878e582ca691163a0054dd300826eab95f9f52b",
+      "revision": "a871b1b16e5156317c0cbae930a147f039065f3b",
       "source_index_sha256": "b40cb597bee26fadc7fbeebcdccc973cf825e185bcc6f1c0c1bf47ed7606457d",
-      "version": "0.7.0+split.1"
+      "version": "0.7.0+split.2"
     }
   },
   "source_index_sha256": "3c6b58ea9d684b23ebfdd61a22a9638afcba743fb538108cac19e4c264541e46"
