@@ -1,0 +1,821 @@
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { EMPTY, Subject, Subscription, of } from 'rxjs';
+import { debounceTime, distinctUntilChanged, expand, map, switchMap } from 'rxjs/operators';
+
+import { GraphViewerComponent } from '../../codecompass-graph/components/graph-viewer/graph-viewer.component';
+import { CodeCompassFullGraphLoaderService } from '../services/codecompass-full-graph-loader.service';
+import { InternalsService } from '../services/internals.service';
+import {
+  FullGraphLoadState,
+  GRAPH_LOAD_STRATEGIES,
+  GraphDomainCursorInvalidReason,
+  GraphDomainInventoryCursorGuard,
+  GraphLoadStrategy,
+  GraphLoadStrategyId,
+  MAX_GRAPH_PREVIEW_EDGES,
+  MAX_GRAPH_PREVIEW_NODES,
+  WikiOperationSlot,
+} from './codehug-wiki-graph.support';
+import { CodehugWikiBuildStatus } from './codehug-wiki-build-status';
+import {
+  codeGraphContentRevision,
+  fullGraphLoadErrorMessage,
+  fullGraphProgressText,
+  graphDomainInventoryProgressText,
+  graphDomainOptionText,
+  metadataCountFrom,
+  semanticScopeNoticeText,
+  semanticScopeToolbarText,
+  stableGraphEvidenceRevision,
+} from './codehug-wiki-graph.mappers';
+import type {
+  CodeCompassGraphDomainFacet,
+  CodeCompassSemanticScopeEvidence,
+} from '../services/internals.service';
+
+@Component({
+  selector: 'ch-codehug-wiki-graph',
+  standalone: true,
+  imports: [GraphViewerComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: './codehug-wiki-graph.component.html',
+  styleUrls: ['./codehug-internals.component.scss'],
+})
+export class CodehugWikiGraphComponent implements OnInit, OnDestroy {
+  private readonly service = inject(InternalsService);
+  private readonly fullGraphLoader = inject(CodeCompassFullGraphLoaderService);
+  private readonly searchRequests = new Subject<string>();
+  private indexSubscription: Subscription | null = null;
+  private graphSubscription: Subscription | null = null;
+  private wikiSubscriptions = new Subscription();
+  private initializedWikiIndexId = '';
+  private pendingInventoryRevision = '';
+  private inventoryLoaded = false;
+  private revisionRecoveryAttempted = false;
+  private readonly graphDomainInventoryOperation = new WikiOperationSlot();
+  private readonly fullGraphOperation = new WikiOperationSlot();
+  private readonly wikiBuild = new CodehugWikiBuildStatus(this.service, {
+    isCurrentIndex: indexId => this.wikiIndexIsCurrent(indexId),
+    reportError: message => this.error.set(message),
+  });
+
+  readonly indexes = signal<any[]>([]);
+  readonly selectedConnectionId = signal('');
+  readonly rawGraph = signal<any>(null);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly metadata = signal<Record<string, unknown> | null>(null);
+  readonly graphMode = signal<'code' | 'wiki'>('code');
+  readonly graphDomains = signal<readonly CodeCompassGraphDomainFacet[]>([]);
+  readonly selectedGraphDomain = signal('');
+  readonly includeGraphSubdomains = signal(true);
+  readonly graphDomainNextCursor = signal<string | null>(null);
+  readonly graphDomainTotal = signal(0);
+  readonly graphInventoryNodeTotal = signal(0);
+  readonly graphInventoryEdgeTotal = signal(0);
+  readonly graphDomainLoading = signal(false);
+  readonly graphDomainError = signal('');
+  readonly graphLoadStrategy = signal<GraphLoadStrategyId>('fast');
+  readonly requestedNodeLimit = signal(100);
+  readonly confirmedNodeLimit = signal(0);
+  readonly codeGraphRevision = signal('');
+  readonly codeGraphEvidenceRevision = signal('');
+  readonly graphInventoryRevision = signal('');
+  readonly fullGraphLoadState = signal<FullGraphLoadState>('idle');
+  readonly fullGraphLoadedNodes = signal(0);
+  readonly fullGraphTotalNodes = signal(0);
+  readonly fullGraphLoadedEdges = signal(0);
+  readonly fullGraphTotalEdges = signal(0);
+  readonly fullGraphSemanticScope = signal<Readonly<CodeCompassSemanticScopeEvidence> | null>(null);
+  readonly fullGraphSemanticScopeComplete = computed(() => (
+    Boolean(this.selectedGraphDomain())
+    && this.fullGraphSemanticScope()?.complete === true
+  ));
+  readonly fullGraphSemanticScopeStatus = computed(() => (
+    this.fullGraphSemanticScope()?.status ?? 'unverified'
+  ));
+  readonly semanticScopeToolbarLabel = computed(() => semanticScopeToolbarText(
+    this.fullGraphSemanticScopeComplete(),
+    this.fullGraphSemanticScopeStatus(),
+  ));
+  readonly fullGraphLoading = computed(() => (
+    this.fullGraphLoadState() === 'nodes' || this.fullGraphLoadState() === 'edges'
+  ));
+  readonly fullGraphProgress = computed(() => fullGraphProgressText({
+    state: this.fullGraphLoadState(),
+    loadedNodes: this.fullGraphLoadedNodes(),
+    totalNodes: this.fullGraphTotalNodes(),
+    loadedEdges: this.fullGraphLoadedEdges(),
+    totalEdges: this.fullGraphTotalEdges(),
+    domainSelected: Boolean(this.selectedGraphDomain()),
+  }));
+  readonly graphDomainInventoryProgress = computed(() => graphDomainInventoryProgressText(
+    this.graphDomains().length,
+    this.graphDomainTotal(),
+    Boolean(this.graphInventoryRevision()),
+    this.graphDomainLoading(),
+  ));
+  readonly loadStrategies = GRAPH_LOAD_STRATEGIES;
+  readonly selectedIndex = computed(
+    () => this.indexes().find(index => index.id === this.selectedConnectionId()) ?? null,
+  );
+  readonly selectedKnowledgeIndexId = computed(
+    () => String(this.selectedIndex()?.knowledge_index_id ?? '').trim(),
+  );
+  readonly loadedNodeCount = computed(() => this.graphItemCount('nodes', 'entities'));
+  readonly loadedEdgeCount = computed(() => this.graphItemCount('edges', 'relations'));
+  readonly scopeNodeTotal = computed(() => this.metadataCount(
+    'scope_total_nodes',
+    'total_nodes',
+  ));
+  readonly globalNodeTotal = computed(() => this.metadataCount(
+    'global_total_nodes',
+  ) || this.graphInventoryNodeTotal() || this.scopeNodeTotal());
+  readonly globalEdgeTotal = computed(() => this.metadataCountOrNull(
+    'global_source_edge_count',
+    'global_total_edges',
+    'total_edges',
+  ) ?? this.graphInventoryEdgeTotal());
+  readonly globalUnresolvedEdgeTotal = computed(() => this.metadataCount(
+    'global_unresolved_edge_count',
+  ));
+  readonly scopeBoundaryEdgeCount = computed(() => this.metadataCount(
+    'scope_boundary_edge_count',
+  ));
+  readonly scopeInternalEdgeCount = computed(() => this.metadataCount(
+    'internal_edge_count',
+  ));
+  readonly scopeUnresolvedEdgeCount = computed(() => this.metadataCount(
+    'scope_unresolved_edge_count',
+  ));
+  readonly graphDomainWindowStats = computed(() => {
+    const windowCount = this.metadataCountOrNull('window_domain_group_count');
+    const scopeCount = this.metadataCountOrNull('scope_domain_group_count');
+    return windowCount === null || scopeCount === null
+      ? null
+      : { windowCount, scopeCount };
+  });
+  readonly semanticScopeNotice = computed(() => semanticScopeNoticeText(
+    this.fullGraphLoadState(),
+    Boolean(this.selectedGraphDomain()),
+    this.fullGraphSemanticScope(),
+  ));
+  readonly activeGraphLoadStep = computed(() => Math.max(
+    1,
+    this.activeLoadStrategy().stepNodes || 100,
+  ));
+  readonly remainingScopeNodes = computed(() => Math.max(
+    0,
+    this.scopeNodeTotal() - this.loadedNodeCount(),
+  ));
+  readonly canGrowGraphWindow = computed(() => (
+    this.remainingScopeNodes() > 0
+    && this.confirmedNodeLimit() < MAX_GRAPH_PREVIEW_NODES
+    && !this.loading()
+    && !this.fullGraphLoading()
+  ));
+  readonly graphWindowAtLimit = computed(() => (
+    this.remainingScopeNodes() > 0
+    && this.confirmedNodeLimit() >= MAX_GRAPH_PREVIEW_NODES
+    && !this.fullGraphLoading()
+  ));
+
+  readonly status = this.wikiBuild.status;
+  readonly searchQuery = signal('');
+  readonly searchResults = signal<Array<{ slug: string; title: string }>>([]);
+  readonly expandedSlug = signal('');
+  readonly domainStatus = this.wikiBuild.domainStatus;
+  readonly hubDomains = this.wikiBuild.hubDomains;
+  readonly categoryDomains = this.wikiBuild.categoryDomains;
+  readonly clusterDomains = this.wikiBuild.clusterDomains;
+
+  ngOnInit(): void {
+    this.loading.set(true);
+    this.indexSubscription = this.service.listKnowledgeIndexes().subscribe({
+      next: indexes => {
+        this.indexes.set([...indexes]);
+        const firstConnectionId = String(indexes[0]?.['id'] || '').trim();
+        if (!firstConnectionId) {
+          this.loading.set(false);
+          this.error.set('Keine kanonische Connection mit aktivem Index verfügbar');
+          return;
+        }
+        this.selectedConnectionId.set(firstConnectionId);
+        this.loadGraph();
+      },
+      error: () => {
+        this.loading.set(false);
+        this.error.set('Aktive Projektindizes konnten nicht geladen werden');
+      },
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.indexSubscription?.unsubscribe();
+    this.graphSubscription?.unsubscribe();
+    this.graphDomainInventoryOperation.cancel();
+    this.fullGraphOperation.cancel();
+    this.cancelWikiContext();
+    this.searchRequests.complete();
+  }
+
+  loadGraph(clearGraph = false): void {
+    const connectionId = this.selectedConnectionId();
+    if (!connectionId) {
+      this.error.set('Keine projektgebundene Connection ausgewählt');
+      return;
+    }
+    this.cancelFullGraphLoad(false);
+    this.graphSubscription?.unsubscribe();
+    const transitioningFromWiki = this.graphMode() !== 'code';
+    const resetRenderedGraph = clearGraph || transitioningFromWiki;
+    const rollbackLimit = resetRenderedGraph ? 0 : this.confirmedNodeLimit();
+    this.loading.set(true);
+    this.error.set('');
+    if (resetRenderedGraph) {
+      this.rawGraph.set(null);
+      this.metadata.set(null);
+      this.confirmedNodeLimit.set(0);
+    }
+    const limit = this.requestedNodeLimit();
+    const domainScope = this.selectedGraphDomain();
+    const includeSubdomains = this.includeGraphSubdomains();
+    this.graphSubscription = this.service.getCodeCompassGraph(connectionId, {
+      limit,
+      maxEdges: this.edgeLimitFor(limit),
+      ...(domainScope ? { domainScope } : {}),
+      includeSubdomains,
+    }).subscribe({
+      next: graph => {
+        if (!this.graphRequestIsCurrent(connectionId, domainScope, includeSubdomains)) return;
+        this.loading.set(false);
+        if (!graph) return this.error.set('Quellgraph nicht verfügbar');
+        this.graphMode.set('code');
+        this.rawGraph.set(graph);
+        this.metadata.set(graph?.metadata ?? null);
+        const confirmedLimit = metadataCountFrom(
+          graph?.metadata,
+          'window_node_limit',
+        ) ?? limit;
+        this.confirmedNodeLimit.set(Math.min(MAX_GRAPH_PREVIEW_NODES, confirmedLimit));
+        this.requestedNodeLimit.set(this.confirmedNodeLimit());
+        const revision = codeGraphContentRevision(graph);
+        const evidenceRevision = stableGraphEvidenceRevision(graph);
+        const previousRevision = this.codeGraphRevision();
+        const previousEvidenceRevision = this.codeGraphEvidenceRevision();
+        this.codeGraphRevision.set(revision);
+        this.codeGraphEvidenceRevision.set(evidenceRevision);
+        if (
+          (previousRevision && revision && previousRevision !== revision)
+          || (
+            previousEvidenceRevision
+            && evidenceRevision
+            && previousEvidenceRevision !== evidenceRevision
+          )
+        ) {
+          this.clearGraphInventoryState();
+        }
+        this.ensureGraphDomainInventory(connectionId, revision);
+        const nodeCount = Number(
+          graph?.metadata?.node_count ?? graph?.nodes?.length ?? 0,
+        );
+        if (!Number.isFinite(nodeCount) || nodeCount <= 0) {
+          this.error.set(
+            domainScope
+              ? 'Dieser Domain-Bereich enthält in der gewählten Subdomain-Einstellung keine Knoten.'
+              : 'Der aktive Index enthält keinen Quellgraphen. Quelle mit dem Profil "Deep Code" neu indexieren.',
+          );
+          return;
+        }
+        const knowledgeIndexId = this.selectedKnowledgeIndexId();
+        if (knowledgeIndexId) this.initializeWiki(knowledgeIndexId);
+      },
+      error: () => {
+        if (this.graphRequestIsCurrent(connectionId, domainScope, includeSubdomains)) {
+          this.loading.set(false);
+          if (rollbackLimit > 0) {
+            this.confirmedNodeLimit.set(rollbackLimit);
+            this.requestedNodeLimit.set(rollbackLimit);
+          }
+          this.error.set('Fehler beim Laden des projektgebundenen Quellgraphen');
+        }
+      },
+    });
+  }
+
+  changeSource(value: string): void {
+    this.selectedConnectionId.set(value);
+    this.resetViewState();
+    this.requestedNodeLimit.set(this.activeLoadStrategy().initialNodes);
+    this.loadGraph();
+  }
+
+  changeGraphDomain(value: string): void {
+    this.selectedGraphDomain.set(value);
+    if (value) {
+      this.loadFullGraphScope();
+      return;
+    }
+    this.requestedNodeLimit.set(this.activeLoadStrategy().initialNodes);
+    this.loadGraph(true);
+  }
+
+  changeGraphSubdomainPolicy(include: boolean): void {
+    this.includeGraphSubdomains.set(include);
+    if (!this.selectedGraphDomain()) return;
+    this.loadFullGraphScope();
+  }
+
+  changeGraphLoadStrategy(value: string): void {
+    const strategy = GRAPH_LOAD_STRATEGIES.find(candidate => candidate.id === value);
+    if (!strategy) return;
+    this.graphLoadStrategy.set(strategy.id);
+    this.requestedNodeLimit.set(strategy.initialNodes);
+    if (this.selectedGraphDomain()) return;
+    this.loadGraph();
+  }
+
+  /**
+   * Loads a selected domain automatically, or the complete admitted base index
+   * after an explicit request. Only selected domains receive supplement-backed
+   * semantic completeness evidence. Transport page sizes are not graph limits.
+   */
+  loadFullGraphScope(): void {
+    const connectionId = this.selectedConnectionId();
+    if (!connectionId) {
+      this.error.set('Keine projektgebundene Connection ausgewählt');
+      return;
+    }
+    const domainScope = this.selectedGraphDomain();
+    const includeSubdomains = this.includeGraphSubdomains();
+    const expectedEvidenceRevision = this.codeGraphEvidenceRevision();
+    const generation = this.fullGraphOperation.restart();
+    this.graphSubscription?.unsubscribe();
+    this.loading.set(false);
+    this.error.set('');
+    this.graphMode.set('code');
+    this.fullGraphLoadState.set('nodes');
+    this.fullGraphLoadedNodes.set(0);
+    this.fullGraphTotalNodes.set(this.expectedFullGraphNodeTotal(domainScope));
+    this.fullGraphLoadedEdges.set(0);
+    this.fullGraphTotalEdges.set(0);
+    this.fullGraphSemanticScope.set(null);
+    if (domainScope) {
+      this.rawGraph.set(null);
+      this.metadata.set(null);
+    }
+    const request = this.fullGraphLoader.load({
+      connectionId,
+      ...(domainScope ? { domainScope } : {}),
+      includeSubdomains,
+      ...(expectedEvidenceRevision ? { expectedEvidenceRevision } : {}),
+    }).subscribe({
+      next: event => {
+        if (
+          !this.fullGraphOperation.isCurrent(generation)
+          || !this.graphRequestIsCurrent(connectionId, domainScope, includeSubdomains)
+        ) return;
+        if (event.kind === 'progress') {
+          this.fullGraphLoadState.set(event.progress.stage);
+          this.fullGraphLoadedNodes.set(event.progress.loadedNodes);
+          this.fullGraphTotalNodes.set(event.progress.totalNodes);
+          this.fullGraphLoadedEdges.set(event.progress.loadedEdges);
+          this.fullGraphTotalEdges.set(event.progress.totalEdges);
+          return;
+        }
+        this.rawGraph.set(event.graph);
+        this.metadata.set(event.graph.metadata);
+        this.confirmedNodeLimit.set(event.nodeCount);
+        this.fullGraphLoadedNodes.set(event.nodeCount);
+        this.fullGraphLoadedEdges.set(event.edgeCount);
+        this.fullGraphSemanticScope.set(event.semanticScope);
+        this.fullGraphLoadState.set('complete');
+        if (event.evidenceGraphRevision) {
+          this.codeGraphEvidenceRevision.set(event.evidenceGraphRevision);
+        }
+        if (!domainScope) {
+          this.codeGraphRevision.set(event.graphRevision);
+          this.ensureGraphDomainInventory(connectionId, event.graphRevision);
+        }
+        if (event.nodeCount === 0) {
+          this.error.set(
+            domainScope
+              ? 'Dieser Domain-Bereich enthält in der gewählten Subdomain-Einstellung keine Knoten.'
+              : 'Der aktive Index enthält keinen Quellgraphen.',
+          );
+          return;
+        }
+        const knowledgeIndexId = this.selectedKnowledgeIndexId();
+        if (knowledgeIndexId) this.initializeWiki(knowledgeIndexId);
+      },
+      error: error => {
+        if (!this.fullGraphOperation.isCurrent(generation)) return;
+        this.fullGraphLoadState.set('error');
+        this.error.set(fullGraphLoadErrorMessage(error));
+      },
+    });
+    this.fullGraphOperation.replaceRequest(generation, request);
+  }
+
+  cancelFullGraphLoad(markCancelled = true): void {
+    const wasLoading = this.fullGraphLoading();
+    this.fullGraphOperation.cancel();
+    if (markCancelled && wasLoading) {
+      this.fullGraphLoadState.set('cancelled');
+      return;
+    }
+    if (!markCancelled) this.resetFullGraphProgress();
+  }
+
+  returnToGraphPreview(): void {
+    this.requestedNodeLimit.set(this.activeLoadStrategy().initialNodes);
+    this.loadGraph(true);
+  }
+
+  refreshGraphScopeAfterFullLoadError(): void {
+    // Domain keys are opaque and revision-bound. Rebuild the inventory from a
+    // global preview instead of reusing a key issued by the stale revision.
+    this.selectedGraphDomain.set('');
+    this.returnToGraphPreview();
+  }
+
+  growGraphWindow(): void {
+    if (!this.canGrowGraphWindow()) return;
+    const step = this.activeGraphLoadStep();
+    this.requestedNodeLimit.set(Math.min(
+      MAX_GRAPH_PREVIEW_NODES,
+      this.confirmedNodeLimit() + step,
+    ));
+    this.loadGraph();
+  }
+
+  retryGraphDomainInventory(): void {
+    if (!this.selectedConnectionId() || this.graphDomainLoading()) return;
+    this.loadGraphDomainInventory(this.codeGraphRevision());
+  }
+
+  graphDomainOptionLabel(domain: CodeCompassGraphDomainFacet): string {
+    return graphDomainOptionText(domain, this.includeGraphSubdomains());
+  }
+
+  search(query: string): void {
+    this.cancelFullGraphLoad(false);
+    this.searchQuery.set(query);
+    if (!query) {
+      this.rawGraph.set(null);
+      this.metadata.set(null);
+      this.expandedSlug.set('');
+    }
+    this.searchRequests.next(query);
+  }
+
+  expand(slug: string): void {
+    const indexId = this.selectedKnowledgeIndexId();
+    if (!indexId) return;
+    this.cancelFullGraphLoad(false);
+    this.expandedSlug.set(slug);
+    this.searchResults.set([]);
+    this.searchQuery.set('');
+    this.loading.set(true);
+    this.error.set('');
+    this.graphSubscription?.unsubscribe();
+    this.graphSubscription = this.service.expandWikiArticle(indexId, slug).subscribe({
+      next: graph => {
+        if (this.selectedKnowledgeIndexId() !== indexId) return;
+        this.loading.set(false);
+        if (!graph?.nodes?.length) return this.error.set('Keine Nachbarn gefunden');
+        this.graphMode.set('wiki');
+        this.rawGraph.set(graph);
+        this.metadata.set(graph.metadata ?? null);
+      },
+      error: () => {
+        if (this.selectedKnowledgeIndexId() === indexId) {
+          this.loading.set(false);
+          this.error.set('Fehler beim Laden');
+        }
+      },
+    });
+  }
+
+  selectDomain(mode: string, domainId: string): void {
+    if (!domainId) return;
+    if (mode === 'hubs') return this.expand(domainId);
+    const indexId = this.selectedKnowledgeIndexId();
+    if (!indexId) return;
+    this.cancelFullGraphLoad(false);
+    this.loading.set(true);
+    this.error.set('');
+    this.graphSubscription?.unsubscribe();
+    this.graphSubscription = this.service.getWikiDomainGraph(indexId, mode, domainId).subscribe({
+      next: graph => {
+        if (this.selectedKnowledgeIndexId() !== indexId) return;
+        this.loading.set(false);
+        if (!graph?.nodes?.length) return this.error.set('Keine Artikel in dieser Domäne');
+        this.graphMode.set('wiki');
+        this.rawGraph.set(graph);
+        this.metadata.set(graph.metadata ?? null);
+      },
+      error: () => {
+        if (this.selectedKnowledgeIndexId() === indexId) {
+          this.loading.set(false);
+          this.error.set('Fehler beim Laden');
+        }
+      },
+    });
+  }
+
+  build(force = false): void {
+    const indexId = this.selectedKnowledgeIndexId();
+    if (!indexId) return;
+    this.wikiBuild.build(indexId, force);
+  }
+
+  buildDomain(mode: string): void {
+    const indexId = this.selectedKnowledgeIndexId();
+    if (!indexId) return;
+    this.wikiBuild.buildDomain(indexId, mode);
+  }
+
+  domainModeStatus(mode: string): string {
+    return this.wikiBuild.domainModeStatus(mode);
+  }
+
+  indexLabel(index: any): string {
+    const source = index?.index_metadata?.source_id ?? index?.collection_id ?? index?.id ?? '?';
+    return `${index?.source_scope ?? 'Index'}: ${String(source).replace(/[-_]/g, ' ')}`;
+  }
+
+  private initializeWiki(indexId: string): void {
+    if (this.initializedWikiIndexId === indexId) return;
+    this.cancelWikiContext();
+    this.initializedWikiIndexId = indexId;
+    this.wikiBuild.loadStatus(indexId);
+    const searchSubscription = this.searchRequests.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      switchMap(query => query
+        ? this.service.searchWikiArticles(indexId, query).pipe(
+            map(results => ({ query, results })),
+          )
+        : of({ query, results: [] as Array<{ slug: string; title: string }> })),
+    ).subscribe(({ query, results }) => {
+      if (!this.wikiIndexIsCurrent(indexId) || this.searchQuery() !== query) return;
+      this.searchResults.set(results);
+    });
+    this.wikiSubscriptions.add(searchSubscription);
+  }
+
+  private loadGraphDomainInventory(expectedRevision = this.codeGraphRevision()): void {
+    const connectionId = this.selectedConnectionId();
+    if (!connectionId) return;
+    const generation = this.graphDomainInventoryOperation.restart();
+    const cursorGuard = new GraphDomainInventoryCursorGuard();
+    let paginationCompleted = false;
+    let paginationInvalid = false;
+    this.clearGraphInventoryState(false);
+    this.pendingInventoryRevision = expectedRevision;
+    this.graphDomainLoading.set(true);
+    this.graphDomainError.set('');
+    const request = this.service.getCodeCompassGraphInventory(
+      connectionId,
+      undefined,
+    ).pipe(
+      expand(page => {
+        if (
+          !this.graphDomainInventoryOperation.isCurrent(generation)
+          || this.selectedConnectionId() !== connectionId
+          || paginationInvalid
+        ) {
+          return EMPTY;
+        }
+        const decision = cursorGuard.decide(page, this.graphDomains().length);
+        if (decision.kind === 'complete') {
+          paginationCompleted = true;
+          return EMPTY;
+        }
+        if (decision.kind === 'invalid') {
+          paginationInvalid = true;
+          this.graphDomainNextCursor.set(null);
+          this.graphDomainError.set(this.graphDomainPaginationError(
+            decision.reason,
+            this.graphDomains().length,
+            this.graphDomainTotal(),
+          ));
+          return EMPTY;
+        }
+        return this.service.getCodeCompassGraphInventory(connectionId, decision.cursor);
+      }),
+    ).subscribe({
+      next: page => {
+        if (
+          !this.graphDomainInventoryOperation.isCurrent(generation)
+          || this.selectedConnectionId() !== connectionId
+        ) return;
+        if (
+          expectedRevision
+          && this.codeGraphRevision()
+          && expectedRevision !== this.codeGraphRevision()
+        ) {
+          return;
+        }
+        const existingRevision = this.graphInventoryRevision();
+        if (
+          (expectedRevision && page.graphRevision !== expectedRevision)
+          || (existingRevision && page.graphRevision !== existingRevision)
+        ) {
+          paginationInvalid = true;
+          this.handleGraphRevisionMismatch(connectionId, expectedRevision, page.graphRevision);
+          return;
+        }
+        const combined = [...this.graphDomains(), ...page.domains];
+        const byKey = new Map(combined.map(domain => [domain.key, domain]));
+        this.graphDomains.set([...byKey.values()]);
+        this.graphDomainNextCursor.set(page.nextCursor);
+        this.graphDomainTotal.set(page.totalDomains);
+        this.graphInventoryNodeTotal.set(page.totalNodes);
+        this.graphInventoryEdgeTotal.set(page.totalEdges);
+        this.graphInventoryRevision.set(page.graphRevision);
+      },
+      error: () => {
+        if (
+          !this.graphDomainInventoryOperation.isCurrent(generation)
+          || this.selectedConnectionId() !== connectionId
+        ) return;
+        this.pendingInventoryRevision = '';
+        this.graphDomainLoading.set(false);
+        this.inventoryLoaded = false;
+        this.graphDomainNextCursor.set(null);
+        this.graphDomainError.set(
+          this.graphDomains().length
+            ? 'Weitere Domains konnten nicht geladen werden; der bereits bestätigte Inventarstand bleibt erhalten.'
+            : 'Domain-Inventar konnte nicht vertragskonform geladen werden.',
+        );
+      },
+      complete: () => {
+        if (
+          !this.graphDomainInventoryOperation.isCurrent(generation)
+          || this.selectedConnectionId() !== connectionId
+        ) return;
+        this.pendingInventoryRevision = '';
+        this.graphDomainLoading.set(false);
+        this.inventoryLoaded = paginationCompleted && !paginationInvalid;
+        if (this.inventoryLoaded) {
+          this.revisionRecoveryAttempted = false;
+        }
+      },
+    });
+    this.graphDomainInventoryOperation.replaceRequest(generation, request);
+  }
+
+  private ensureGraphDomainInventory(connectionId: string, graphRevision: string): void {
+    if (this.selectedConnectionId() !== connectionId) return;
+    if (
+      this.inventoryLoaded
+      && (!graphRevision || this.graphInventoryRevision() === graphRevision)
+    ) {
+      return;
+    }
+    if (this.graphDomainLoading() && this.pendingInventoryRevision === graphRevision) return;
+    this.loadGraphDomainInventory(graphRevision);
+  }
+
+  private graphDomainPaginationError(
+    reason: GraphDomainCursorInvalidReason,
+    loaded: number,
+    total: number,
+  ): string {
+    const cause = reason === 'cursor_repeated'
+      ? 'der Server einen bereits verwendeten Cursor wiederholt hat'
+      : reason === 'cursor_without_progress'
+        ? 'eine weitere Seite keine neuen Bereiche geliefert hat'
+        : 'Seitencursor und Gesamtzahl nicht zusammenpassen';
+    return `Domain-Inventar unvollständig: ${cause} (${loaded} / ${total} Bereiche geladen).`;
+  }
+
+  private handleGraphRevisionMismatch(
+    connectionId: string,
+    expectedRevision: string,
+    inventoryRevision: string,
+  ): void {
+    if (this.selectedConnectionId() !== connectionId) return;
+    this.clearGraphInventoryState();
+    this.graphDomainError.set(
+      `Der Index wurde während des Ladens aktualisiert (${expectedRevision || 'unbekannt'} → ${inventoryRevision}).`,
+    );
+    if (this.revisionRecoveryAttempted) return;
+    this.revisionRecoveryAttempted = true;
+    this.loadGraph(true);
+  }
+
+  private resetViewState(): void {
+    this.metadata.set(null);
+    this.rawGraph.set(null);
+    this.graphMode.set('code');
+    this.loading.set(false);
+    this.error.set('');
+    this.status.set(null);
+    this.searchResults.set([]);
+    this.searchQuery.set('');
+    this.expandedSlug.set('');
+    this.domainStatus.set(null);
+    this.hubDomains.set([]);
+    this.categoryDomains.set([]);
+    this.clusterDomains.set([]);
+    this.selectedGraphDomain.set('');
+    this.includeGraphSubdomains.set(true);
+    this.confirmedNodeLimit.set(0);
+    this.codeGraphRevision.set('');
+    this.codeGraphEvidenceRevision.set('');
+    this.revisionRecoveryAttempted = false;
+    this.graphSubscription?.unsubscribe();
+    this.cancelFullGraphLoad(false);
+    this.clearGraphInventoryState();
+    this.cancelWikiContext();
+  }
+
+  private clearGraphInventoryState(cancelRequest = true): void {
+    if (cancelRequest) this.graphDomainInventoryOperation.cancel();
+    this.graphDomains.set([]);
+    this.graphDomainNextCursor.set(null);
+    this.graphDomainTotal.set(0);
+    this.graphInventoryNodeTotal.set(0);
+    this.graphInventoryEdgeTotal.set(0);
+    this.graphInventoryRevision.set('');
+    this.graphDomainLoading.set(false);
+    this.graphDomainError.set('');
+    this.pendingInventoryRevision = '';
+    this.inventoryLoaded = false;
+  }
+
+  private cancelWikiContext(): void {
+    this.wikiSubscriptions.unsubscribe();
+    this.wikiSubscriptions = new Subscription();
+    this.initializedWikiIndexId = '';
+    this.wikiBuild.cancel();
+  }
+
+  private wikiIndexIsCurrent(indexId: string): boolean {
+    return this.initializedWikiIndexId === indexId
+      && this.selectedKnowledgeIndexId() === indexId;
+  }
+
+  private graphRequestIsCurrent(
+    connectionId: string,
+    domainScope: string,
+    includeSubdomains: boolean,
+  ): boolean {
+    return this.selectedConnectionId() === connectionId
+      && this.selectedGraphDomain() === domainScope
+      && this.includeGraphSubdomains() === includeSubdomains;
+  }
+
+  private expectedFullGraphNodeTotal(domainScope: string): number {
+    if (!domainScope) return this.graphInventoryNodeTotal() || this.globalNodeTotal();
+    const domain = this.graphDomains().find(candidate => candidate.key === domainScope);
+    if (!domain) return 0;
+    if (this.includeGraphSubdomains()) {
+      return domain.semanticScopeStatus === 'available'
+        ? domain.completeNodeCount ?? domain.subtreeNodeCount
+        : domain.subtreeNodeCount;
+    }
+    return domain.directNodeCount;
+  }
+
+  private resetFullGraphProgress(): void {
+    this.fullGraphLoadState.set('idle');
+    this.fullGraphLoadedNodes.set(0);
+    this.fullGraphTotalNodes.set(0);
+    this.fullGraphLoadedEdges.set(0);
+    this.fullGraphTotalEdges.set(0);
+    this.fullGraphSemanticScope.set(null);
+  }
+
+  private activeLoadStrategy(): GraphLoadStrategy {
+    return GRAPH_LOAD_STRATEGIES.find(
+      strategy => strategy.id === this.graphLoadStrategy(),
+    ) ?? GRAPH_LOAD_STRATEGIES[0]!;
+  }
+
+  private edgeLimitFor(nodeLimit: number): number {
+    return Math.min(MAX_GRAPH_PREVIEW_EDGES, Math.max(1, nodeLimit * 4));
+  }
+
+  private graphItemCount(primary: string, legacy: string): number {
+    const graph = this.rawGraph();
+    const values = graph?.[primary] ?? graph?.[legacy];
+    return Array.isArray(values) ? values.length : 0;
+  }
+
+  private metadataCount(...fields: string[]): number {
+    return this.metadataCountOrNull(...fields) ?? 0;
+  }
+
+  private metadataCountOrNull(...fields: string[]): number | null {
+    const metadata = this.metadata();
+    for (const field of fields) {
+      const value = metadataCountFrom(metadata, field);
+      if (value !== null) return value;
+    }
+    return null;
+  }
+}

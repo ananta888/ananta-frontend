@@ -1,0 +1,16 @@
+{
+  "format": "ananta.review.lock.v1",
+  "node": "24.18.0",
+  "node_modules_sha256": "de0f25bb0a47229ca4718389a0d583aaf99fccea0ddf0b4ebffb127951ed80eb",
+  "node_sha256": "41a74efb34cbde5c7632cdac0cf8bd1a14d0b8d73dc1e82755014d9a9ce70f5c",
+  "npm_lock_sha256": "c53b8e69b67f34bdb0df2185b2166dda4f852d71418b68fa3501ddfe8d25ce17",
+  "project": "ananta-frontend",
+  "requires": {
+    "ananta-contracts": {
+      "revision": "f878e582ca691163a0054dd300826eab95f9f52b",
+      "source_index_sha256": "b40cb597bee26fadc7fbeebcdccc973cf825e185bcc6f1c0c1bf47ed7606457d",
+      "version": "0.7.0+split.1"
+    }
+  },
+  "source_index_sha256": "3c6b58ea9d684b23ebfdd61a22a9638afcba743fb538108cac19e4c264541e46"
+}

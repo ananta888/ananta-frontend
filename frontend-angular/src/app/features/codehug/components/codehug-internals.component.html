@@ -1,0 +1,371 @@
+<div class="ch-int">
+
+  <div class="ch-tabs">
+    <button type="button" class="ch-tab" [class.ch-tab-on]="activeTab() === 'graph'" (click)="activeTab.set('graph')">📊 Quellgraph</button>
+    <button type="button" class="ch-tab" [class.ch-tab-on]="activeTab() === 'vp'" (click)="activeTab.set('vp')">⚙ VP Editor</button>
+  </div>
+
+  <!-- ── Top Config Bar (VP only) ── -->
+  @if (activeTab() === 'vp') {
+  <div class="ch-int-bar">
+    <div class="ch-int-bg">
+      <label class="ch-lbl">Blueprint</label>
+      <select class="ch-sel" [value]="selectedBlueprint()"
+        (change)="onBlueprintChange($any($event.target).value)">
+        @for (b of BLUEPRINTS; track b.id) { <option [value]="b.id">{{ b.name }}</option> }
+      </select>
+    </div>
+    <div class="ch-int-bg">
+      <label class="ch-lbl">Playbook</label>
+      <select class="ch-sel" [value]="selectedPlaybook()"
+        (change)="onPlaybookChange($any($event.target).value)">
+        @for (p of PLAYBOOKS; track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+      </select>
+    </div>
+    <div class="ch-bar-sep"></div>
+    <div class="ch-int-bg">
+      <label class="ch-lbl">VP-Preset</label>
+      <select class="ch-sel" [value]="selectedPresetId()"
+        (change)="onPresetChange($any($event.target).value)">
+        <option value="">— wählen —</option>
+        @for (p of vpPresets(); track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+      </select>
+    </div>
+    <div class="ch-bar-sep"></div>
+    <div class="ch-int-bg">
+      <label class="ch-lbl">Security</label>
+      <select class="ch-sel" [value]="selectedSecurity()"
+        (change)="selectedSecurity.set($any($event.target).value)">
+        <option value="permissive">Permissive</option>
+        <option value="safe">Safe</option>
+        <option value="strict">Strict</option>
+      </select>
+    </div>
+    <div class="ch-int-bg">
+      <label class="ch-lbl">Workers</label>
+      <select class="ch-sel ch-sel-sm" [value]="maxConcurrency()"
+        (change)="maxConcurrency.set(+$any($event.target).value)">
+        <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+      </select>
+      <span class="ch-wdots">
+        @for (w of workers(); track w.name) {
+          <span class="ch-pal-dot"
+            [class.ch-pal-dot-on]="w.status === 'online'"
+            [class.ch-pal-dot-off]="w.status !== 'online'"
+            [title]="w.name + ' · ' + w.worker_roles.join(', ')"></span>
+        }
+        @if (workers().length === 0) { <span class="ch-wdots-none">–</span> }
+      </span>
+    </div>
+    <div class="ch-bar-sep"></div>
+    <button type="button" class="ch-btn" [class.ch-btn-on]="connectMode()"
+      (click)="toggleConnect()" title="Verbinden-Modus">
+      {{ connectMode() ? '🔗 Ein' : '🔗 Verbinden' }}
+    </button>
+    <button type="button" class="ch-btn ch-btn-task" (click)="addFreeNode()" title="LLM-Task hinzufügen">💬 Task</button>
+    <button type="button" class="ch-btn ch-btn-det"  (click)="addDetNode()"  title="Deterministischer Schritt">⚙ Det</button>
+    <button type="button" class="ch-btn ch-btn-gate" (click)="addGateNode()" title="Verification-Gate">🚦 Gate</button>
+    <button type="button" class="ch-btn ch-btn-rev"  (click)="addReviewNode()" title="Review-Checkpoint">👁 Review</button>
+    <button type="button" class="ch-btn ch-btn-fork" (click)="addForkNode()" title="Parallel Fork — mehrere Zweige parallel">⑂ Fork</button>
+    <button type="button" class="ch-btn ch-btn-join" (click)="addJoinNode()" title="Join — alle Zweige zusammenführen">⊕ Join</button>
+    <button type="button" class="ch-btn ch-btn-muted"
+      (click)="buildCanvas(selectedBlueprint(), selectedPlaybook())" title="Layout zurücksetzen">↺ Reset</button>
+    <div style="flex:1"></div>
+    @if (autopilot().running) {
+      <span class="ch-run-badge">
+        <span class="ch-dot-run"></span>
+        {{ autopilot().dispatched_count }} disp · {{ autopilot().completed_count }} done
+        @if (autopilot().failed_count > 0) { · <span style="color:#dc2626">{{ autopilot().failed_count }}✗</span> }
+      </span>
+    } @else {
+      <span class="ch-idle-badge">Idle</span>
+    }
+  </div>
+  } <!-- /vp bar -->
+
+  @if (activeTab() === 'graph') {
+    <ch-codehug-wiki-graph />
+  }
+
+  <!-- ── VP Body ── -->
+  @if (activeTab() === 'vp') {
+  <!-- ── Body ── -->
+  <div class="ch-int-body">
+
+    <!-- Left Palette -->
+    <aside class="ch-palette" [class.ch-palette-connect]="connectMode()">
+      <div class="ch-pal-hd">Elemente</div>
+      <button class="ch-pal-elem ch-pal-elem-task" (click)="addFreeNode()">💬 LLM Task</button>
+      <button class="ch-pal-elem ch-pal-elem-det"  (click)="addDetNode()">⚙ Det</button>
+      <button class="ch-pal-elem ch-pal-elem-gate" (click)="addGateNode()">🚦 Gate</button>
+      <button class="ch-pal-elem ch-pal-elem-rev"  (click)="addReviewNode()">👁 Review</button>
+      <button class="ch-pal-elem ch-pal-elem-fork" (click)="addForkNode()">⑂ Fork</button>
+      <button class="ch-pal-elem ch-pal-elem-join" (click)="addJoinNode()">⊕ Join</button>
+      <div class="ch-pal-div"></div>
+      <div class="ch-pal-hd">Workers</div>
+      @for (w of workers(); track w.name) {
+        <div class="ch-pal-w" [class.ch-pal-w-live]="workerIsActive(w)">
+          <span class="ch-pal-dot" [class.ch-pal-dot-on]="w.status === 'online'" [class.ch-pal-dot-off]="w.status !== 'online'" [title]="w.name"></span>
+          <span class="ch-pal-wname">{{ w.name }}</span>
+        </div>
+      }
+      @if (workers().length === 0) { <p class="ch-muted" style="padding:4px 8px;font-size:10px">–</p> }
+    </aside>
+
+    <!-- SVG Canvas -->
+    <main class="ch-canvas-wrap" (wheel)="onWheel($event)">
+      <div class="ch-zoom-ctrl">
+        <button type="button" (click)="zoomIn()">+</button>
+        <span>{{ viewScale() * 100 | number:'1.0-0' }}%</span>
+        <button type="button" (click)="zoomOut()">−</button>
+        <button type="button" (click)="resetView()">⊙</button>
+      </div>
+      @if (connectMode()) {
+        <div class="ch-connect-hint">
+          @if (connectSource()) {
+            🎯 Ziel-Knoten anklicken —
+          } @else {
+            🔗 Verbinden-Modus aktiv · Quell-Knoten anklicken —
+          }
+          <button type="button" (click)="cancelConnect()">Abbrechen (Esc)</button>
+        </div>
+      }
+
+      <svg #svgEl class="ch-svg"
+        [attr.data-connect]="connectMode() || null"
+        (mousedown)="onBgMouseDown($event)">
+        <defs>
+          <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#9ca3af"/>
+          </marker>
+          <marker id="arr-ok" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#22c55e"/>
+          </marker>
+          <marker id="arr-fail" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#ef4444"/>
+          </marker>
+          <marker id="arr-sel" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#7c3aed"/>
+          </marker>
+          <marker id="arr-loop" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#7c3aed"/>
+          </marker>
+          <filter id="glow-b" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="4" result="b"/>
+            <feFlood flood-color="#3b82f6" flood-opacity="0.45" result="c"/>
+            <feComposite in="c" in2="b" operator="in" result="g"/>
+            <feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="glow-p" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="3" result="b"/>
+            <feFlood flood-color="#7c3aed" flood-opacity="0.35" result="c"/>
+            <feComposite in="c" in2="b" operator="in" result="g"/>
+            <feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <rect class="ch-bg-rect" width="100%" height="100%" fill="transparent"/>
+
+        <g [attr.transform]="svgTransform()">
+
+          <!-- Edges -->
+          @for (edge of edges(); track edge.id) {
+            @let ep = edgePath(edge);
+            @let mp = edgeMidpoint(edge);
+            @let eSel = selectedEdgeId() === edge.id;
+            <g class="ch-edge" (click)="onEdgeClick($event, edge.id)">
+              <path [attr.d]="ep" stroke="transparent" stroke-width="12" fill="none" style="cursor:pointer"/>
+              <path [attr.d]="ep" fill="none"
+                [attr.stroke]="eSel ? '#7c3aed' : COND_COLOR[edge.condition]"
+                [attr.stroke-width]="eSel ? 2.5 : 1.5"
+                [attr.stroke-dasharray]="edge.condition === 'on_failure' ? '6,3' : null"
+                [attr.marker-end]="'url(#arr' + edgeMarkerSuffix(edge, eSel) + ')'"/>
+              @if (edge.label) {
+                <text [attr.x]="mp.x + 7" [attr.y]="mp.y - 4" font-size="9" fill="#6b7280">{{ edge.label }}</text>
+              } @else if (edgeBindingLabel(edge)) {
+                <text [attr.x]="mp.x + 7" [attr.y]="mp.y - 4" font-size="9" fill="#0284c7">{{ edgeBindingLabel(edge) }}</text>
+              }
+              <!-- Midpoint + button -->
+              <circle [attr.cx]="mp.x" [attr.cy]="mp.y" r="9"
+                class="ch-edge-mid"
+                fill="var(--card-bg)" stroke="#d1d5db" stroke-width="1.5"
+                (click)="insertOnEdge($event, edge.id)"/>
+              <text [attr.x]="mp.x" [attr.y]="mp.y + 4.5" text-anchor="middle"
+                font-size="13" fill="#9ca3af" pointer-events="none">+</text>
+            </g>
+          }
+
+          <!-- Nodes -->
+          @for (node of nodes(); track node.id) {
+            @let nSel = selectedNodeId() === node.id;
+            @let nAct = nodeIsActive(node);
+            @let nSrc = connectSource() === node.id;
+            <g [attr.transform]="'translate(' + node.x + ',' + node.y + ')'"
+              [attr.filter]="nAct ? 'url(#glow-b)' : (nSel ? 'url(#glow-p)' : null)"
+              class="ch-node"
+              [class.ch-node-off]="!node.enabled"
+              (mousedown)="onNodeMouseDown($event, node.id)"
+              (click)="onNodeClick($event, node.id)">
+
+              <!-- Node shape -->
+              @if (node.type === 'start' || node.type === 'end') {
+                <rect [attr.width]="node.w" [attr.height]="node.h" rx="24"
+                  [attr.fill]="NODE_STYLE[node.type].fill"
+                  [attr.stroke]="nSrc ? '#f59e0b' : (nSel ? '#7c3aed' : NODE_STYLE[node.type].stroke)"
+                  [attr.stroke-width]="nSel || nSrc ? 2.5 : 1.5"/>
+              } @else if (node.type === 'fork') {
+                <!-- Diamond shape for Fork -->
+                <polygon [attr.points]="forkPoints(node)"
+                  [attr.fill]="nAct ? '#f5d0fe' : NODE_STYLE['fork'].fill"
+                  [attr.stroke]="nSrc ? '#f59e0b' : (nSel ? '#7c3aed' : NODE_STYLE['fork'].stroke)"
+                  [attr.stroke-width]="nSel || nSrc ? 2.5 : 1.5"/>
+                <text [attr.x]="node.w/2" [attr.y]="node.h/2 - 6" text-anchor="middle" font-size="12">⑂</text>
+              } @else if (node.type === 'join') {
+                <!-- Hexagon / wide-oval for Join -->
+                <rect [attr.width]="node.w" [attr.height]="node.h" rx="20"
+                  [attr.fill]="nAct ? '#bae6fd' : NODE_STYLE['join'].fill"
+                  [attr.stroke]="nSrc ? '#f59e0b' : (nSel ? '#7c3aed' : NODE_STYLE['join'].stroke)"
+                  [attr.stroke-width]="nSel || nSrc ? 2.5 : 2"/>
+                <text [attr.x]="node.w/2" [attr.y]="node.h/2 - 6" text-anchor="middle" font-size="12">⊕</text>
+              } @else {
+                <rect [attr.width]="node.w" [attr.height]="node.h" rx="8"
+                  [attr.fill]="!node.enabled ? '#f9fafb' : (nAct ? '#dbeafe' : (NODE_STYLE[node.type]?.fill ?? 'white'))"
+                  [attr.stroke]="nSrc ? '#f59e0b' : (nSel ? '#7c3aed' : (NODE_STYLE[node.type]?.stroke ?? '#d1d5db'))"
+                  [attr.stroke-width]="nSel || nSrc ? 2.5 : (node.type === 'planning' || node.type === 'verification' ? 2 : 1.5)"
+                  [attr.stroke-dasharray]="NODE_STYLE[node.type]?.dash ?? null"/>
+                <!-- Priority bar -->
+                @if ((node.type === 'task' || node.type === 'det') && node.priority) {
+                  <rect x="0" y="0" width="4" [attr.height]="node.h" rx="2"
+                    [attr.fill]="PRIORITY_COLOR[node.priority]" opacity="0.8"/>
+                }
+                <!-- I/O badge: shows output count -->
+                @if (node.outputs && node.outputs.length > 0) {
+                  <rect [attr.x]="node.w - 22" y="2" width="20" height="14" rx="3"
+                    fill="#ede9fe" stroke="#7c3aed" stroke-width="0.5"/>
+                  <text [attr.x]="node.w - 12" y="13" text-anchor="middle" font-size="8" fill="#6d28d9" font-weight="700">
+                    {{ node.outputs.length }}▶
+                  </text>
+                }
+                @if (node.inputs && node.inputs.length > 0) {
+                  <rect x="2" y="2" width="20" height="14" rx="3"
+                    fill="#ecfdf5" stroke="#059669" stroke-width="0.5"/>
+                  <text x="12" y="13" text-anchor="middle" font-size="8" fill="#065f46" font-weight="700">
+                    ▶{{ node.inputs.length }}
+                  </text>
+                }
+                <!-- Type icon -->
+                @if (node.type === 'det') { <text x="9" y="15" font-size="10">⚙</text> }
+                @else if (node.type === 'review') { <text x="9" y="15" font-size="10">👁</text> }
+                @else if (node.type === 'gate') { <text x="9" y="15" font-size="10">🚦</text> }
+                <!-- Routing badge -->
+                @if ((node.type === 'task' || node.type === 'det') && node.routing && node.routing.mode !== 'auto') {
+                  <rect [attr.x]="node.w - 2 - routingBadgeW(node)" y="18" [attr.width]="routingBadgeW(node)" height="14" rx="3"
+                    fill="#eef2ff" stroke="#4f46e5" stroke-width="0.5"/>
+                  <text [attr.x]="node.w - 5" y="29" text-anchor="end" font-size="8" fill="#4f46e5" font-weight="600">
+                    {{ routingLabel(node) }}
+                  </text>
+                }
+              }
+
+              @if (nAct) {
+                <rect [attr.width]="node.w" [attr.height]="node.h" rx="8"
+                  fill="none" stroke="#3b82f6" stroke-width="3" opacity="0.4">
+                  <animate attributeName="opacity" values="0.4;0.08;0.4" dur="1.4s" repeatCount="indefinite"/>
+                  <animate attributeName="stroke-width" values="3;8;3" dur="1.4s" repeatCount="indefinite"/>
+                </rect>
+              }
+
+              <!-- Labels (skip for fork/join which show icon) -->
+              @if (node.type !== 'fork' && node.type !== 'join') {
+                <text [attr.x]="node.w/2"
+                  [attr.y]="isComplexNode(node) ? 28 : node.h/2 + 5"
+                  text-anchor="middle" font-size="12" font-weight="600"
+                  [attr.fill]="!node.enabled ? '#9ca3af' : '#111827'">{{ node.title }}</text>
+              } @else {
+                <text [attr.x]="node.w/2" [attr.y]="node.h/2 + 14"
+                  text-anchor="middle" font-size="9" fill="#6b7280">{{ node.title }}</text>
+              }
+
+              @if (isComplexNode(node) && node.h >= 60) {
+                @if (node.role) {
+                  <text x="9" [attr.y]="node.h - 22" font-size="9" fill="#6b7280">{{ node.role }}</text>
+                }
+                @if (node.type === 'det' && node.detSubtype) {
+                  <text [attr.x]="node.w - 9" [attr.y]="node.h - 22" text-anchor="end" font-size="9" fill="#92400e">{{ node.detSubtype }}</text>
+                }
+                @if (node.subtitle) {
+                  <text [attr.x]="node.w/2" [attr.y]="node.h - 8" text-anchor="middle"
+                    font-size="9" fill="#9ca3af">{{ node.subtitle.slice(0, 36) }}</text>
+                }
+              } @else if (node.subtitle) {
+                <text [attr.x]="node.w/2" [attr.y]="node.h/2 + 18" text-anchor="middle"
+                  font-size="9" fill="#6b7280">{{ node.subtitle }}</text>
+              }
+
+              @if (!node.enabled) {
+                <line x1="8" [attr.y1]="node.h/2" [attr.x2]="node.w - 8" [attr.y2]="node.h/2"
+                  stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="4,2"/>
+              }
+            </g>
+          }
+
+        </g>
+      </svg>
+    </main>
+
+    <!-- Right Inspector -->
+    <aside class="ch-insp">
+      <ch-codehug-node-inspector
+        [nodes]="nodes" [edges]="edges"
+        [selectedNodeId]="selectedNodeId" [selectedEdgeId]="selectedEdgeId"
+        [currentRoles]="currentRoles" [skillProfiles]="skillProfiles" [workers]="workers"
+        [detRunResult]="detRunResult" [detRunning]="detRunning"
+        [activeStepId]="activeWorkflowStepId()"
+        (runDeterministic)="runDetStep($event)" />
+
+      @if (!selectedNode() && !selectedEdge()) {
+        <div class="ch-insp-empty">
+          <p>Knoten oder Pfeil anklicken für Details.</p>
+          <p class="ch-muted">Knoten ziehen = verschieben.<br>»+« auf Pfeil = Schritt einfügen.<br>»Verbinden« = neue Verbindung ziehen.</p>
+        </div>
+        <div class="ch-goal-panel">
+          <div class="ch-goal-hd">Workflow starten</div>
+          <textarea class="ch-fta" placeholder="Ziel / Name des Workflows…"
+            [value]="goalText()"
+            (input)="goalText.set($any($event.target).value)"></textarea>
+          <div class="ch-btn-row">
+            <button type="button" class="ch-dry-btn" (click)="dryRunWorkflow()">✓ Prüfen</button>
+            <button type="button" class="ch-start-btn"
+              [disabled]="!goalText().trim()"
+              (click)="startVpWorkflow()">▶ VP-Workflow starten</button>
+          </div>
+          <button type="button" class="ch-start-btn ch-start-btn-goal"
+            [disabled]="!goalText().trim()"
+            (click)="submitGoal()">▶ Classic Goal senden</button>
+          @if (goalResult()) {
+            <div class="ch-result" [class.ch-result-ok]="goalOk()">{{ goalResult() }}</div>
+          }
+          @if (workflowId()) {
+            <div class="ch-result ch-result-ok">Workflow: {{ workflowId() }}</div>
+          }
+          @if (workflowStatus(); as ws) {
+            <div class="ch-wf-status">
+              <div class="ch-wf-status-hd">Status: {{ ws['status'] ?? 'unknown' }}</div>
+              @if (activeWorkflowStepId()) {
+                <div>Aktiv: {{ nodeLabel(activeWorkflowStepId() ?? '') }}</div>
+              }
+              @if (workflowEvents().length) {
+                <div class="ch-wf-events">
+                  @for (ev of workflowEvents().slice(-3); track ev['event_id'] ?? ev['timestamp']) {
+                    <div>{{ ev['event_type'] ?? 'event' }} · {{ ev['status'] ?? '' }}</div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+    </aside>
+  </div>
+  } <!-- /vp body -->
+
+</div>

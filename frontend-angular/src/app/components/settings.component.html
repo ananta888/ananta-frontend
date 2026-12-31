@@ -1,0 +1,76 @@
+    <div class="row flex-between">
+      <h2>System-Einstellungen</h2>
+      <div class="row gap-sm">
+        <button (click)="toggleDarkMode()" class="button-outline">
+          {{ isDarkMode ? 'Heller Modus' : 'Dunkler Modus' }}
+        </button>
+        <button (click)="load()" class="button-outline">Aktualisieren</button>
+      </div>
+    </div>
+    <p class="muted">Konfiguration des Hub-Agenten und globale Parameter.</p>
+
+    <div class="row gap-sm flex-wrap mb-md">
+      <button data-testid="settings-section-account" class="button-outline" [class.active-toggle]="selectedSection==='account'" (click)="setSection('account')">Account</button>
+      <button data-testid="settings-section-llm" class="button-outline" [class.active-toggle]="selectedSection==='llm'" (click)="setSection('llm')">LLM und KI</button>
+      <button data-testid="settings-section-models" class="button-outline" [class.active-toggle]="selectedSection==='models'" (click)="setSection('models')">Modelle</button>
+      <button data-testid="settings-section-quality" class="button-outline" [class.active-toggle]="selectedSection==='quality'" (click)="setSection('quality')">Qualitaetsregeln</button>
+      <button class="button-outline" [class.active-toggle]="selectedSection==='voice'" (click)="setSection('voice')" data-testid="settings-section-voice">Voice &amp; Fusion</button>
+      <button class="button-outline" [class.active-toggle]="selectedSection==='network'" (click)="setSection('network')" data-testid="settings-section-network">Verbindung &amp; Datenschutz</button>
+      <button data-testid="settings-section-system" class="button-outline" [class.active-toggle]="selectedSection==='system'" (click)="setSection('system')">System</button>
+      <button class="button-outline" [class.active-toggle]="selectedSection==='erweitert'" (click)="setSection('erweitert')">Erweitert</button>
+    </div>
+
+    @if (selectedSection === 'llm' || selectedSection === 'erweitert') { <app-settings-llm [state]="this" /> }
+    @if (selectedSection === 'models') { <app-model-dashboard /> }
+    @if (selectedSection === 'quality') { <app-settings-quality [state]="this" /> }
+    @if (selectedSection === 'system') { <app-settings-system [state]="this" /> }
+    @if (selectedSection === 'voice' && hub) { <app-settings-voice [hubUrl]="hub.url" /> }
+    @if (selectedSection === 'network') { <app-peer-overlay-privacy-settings /> }
+    
+    @if (selectedSection === 'account') {
+      <div class="grid cols-2">
+        <app-change-password class="block mb-lg"></app-change-password>
+        <app-mfa-setup class="block mb-lg"></app-mfa-setup>
+      </div>
+
+      @if (isAdmin) {
+        <app-user-management class="block mb-lg"></app-user-management>
+      }
+    }
+    
+    @if (!hub) {
+      <div class="card danger">
+        <p>Kein Hub-Agent konfiguriert. Bitte legen Sie einen Agenten mit der Rolle "hub" fest.</p>
+      </div>
+    }
+    
+    @if (hub) {
+      <div class="grid">
+        @if (selectedSection === 'llm' && llmHistory && llmHistory.length > 0) {
+          <div class="card">
+            <h3>LMStudio Modell-Historie</h3>
+            <p class="muted">Zuletzt verwendete oder verfügbare Modelle von LMStudio.</p>
+            <table class="standard-table">
+              <thead>
+                <tr>
+                  <th>Modell ID</th>
+                  <th>Zuletzt gesehen</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (h of llmHistory; track h) {
+                  <tr>
+                    <td class="font-mono font-sm">{{ h.model || h.id }}</td>
+                    <td class="font-sm">{{ h.last_seen || '-' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <div class="row mt-lg">
+              <button (click)="loadHistory()" class="button-outline">Aktualisieren</button>
+            </div>
+          </div>
+        }
+      </div>
+    }
+    

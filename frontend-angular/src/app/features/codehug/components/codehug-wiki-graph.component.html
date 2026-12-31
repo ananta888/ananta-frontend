@@ -1,0 +1,178 @@
+<div class="ch-int-bar">
+  <label class="ch-lbl">Quelle</label>
+  <select class="ch-sel" [value]="selectedConnectionId()" (change)="changeSource($any($event.target).value)">
+    @if (!selectedConnectionId()) {
+      <option value="" disabled>Aktiven Projektindex laden…</option>
+    }
+    @for (index of indexes(); track index.id) {
+      <option [value]="index.id">{{ indexLabel(index) }}</option>
+    }
+  </select>
+  <label class="ch-lbl">Code-Bereich</label>
+  <select class="ch-sel ch-domain-scope" [value]="selectedGraphDomain()"
+          [disabled]="graphDomainLoading() && !graphDomains().length"
+          (change)="changeGraphDomain($any($event.target).value)">
+    <option value="">Gesamter Index ({{ graphInventoryNodeTotal() || globalNodeTotal() }})</option>
+    @for (domain of graphDomains(); track domain.key) {
+      <option [value]="domain.key">{{ graphDomainOptionLabel(domain) }}</option>
+    }
+  </select>
+  <label class="ch-domain-toggle">
+    <input type="checkbox" [checked]="includeGraphSubdomains()"
+           (change)="changeGraphSubdomainPolicy($any($event.target).checked)" />
+    <span>inkl. Subdomains</span>
+  </label>
+  @if (!selectedGraphDomain()) {
+    <label class="ch-lbl">Vorschau</label>
+    <select class="ch-sel" [value]="graphLoadStrategy()"
+            [disabled]="fullGraphLoading()"
+            (change)="changeGraphLoadStrategy($any($event.target).value)">
+      @for (strategy of loadStrategies; track strategy.id) {
+        <option [value]="strategy.id">{{ strategy.label }}</option>
+      }
+    </select>
+  } @else if (fullGraphLoading()) {
+    <span class="ch-lbl">Domain-Scope wird übertragen und semantisch geprüft</span>
+  } @else if (fullGraphLoadState() === 'complete' && fullGraphSemanticScopeComplete()) {
+    <span class="ch-lbl">Domain vollständig geladen</span>
+  } @else if (fullGraphLoadState() === 'complete') {
+    <span class="ch-lbl ch-cap-warn">{{ semanticScopeToolbarLabel() }}</span>
+  } @else {
+    <span class="ch-lbl">Domain ausgewählt</span>
+  }
+  @if (fullGraphProgress()) {
+    <span class="ch-lbl"
+          [class.ch-cap-warn]="fullGraphLoadState() === 'error' || (fullGraphLoadState() === 'complete' && !fullGraphSemanticScopeComplete())">
+      {{ fullGraphProgress() }}
+    </span>
+  }
+  @if (fullGraphLoading()) {
+    <button class="ch-btn ch-btn-xs" (click)="cancelFullGraphLoad()">Vollständiges Laden abbrechen</button>
+  }
+  @if (selectedGraphDomain() && fullGraphLoadState() === 'cancelled') {
+    <button class="ch-btn ch-btn-xs" (click)="loadFullGraphScope()">Domain vollständig erneut laden</button>
+  }
+  @if (selectedGraphDomain() && fullGraphLoadState() === 'error') {
+    <button class="ch-btn ch-btn-xs" (click)="refreshGraphScopeAfterFullLoadError()">
+      Aktuellen Indexstand laden
+    </button>
+  }
+  @if (selectedGraphDomain() && fullGraphLoadState() === 'idle') {
+    <button class="ch-btn ch-btn-xs" (click)="loadFullGraphScope()">Domain vollständig laden</button>
+  }
+  @if (graphDomainLoading() || graphInventoryRevision() || graphDomainError()) {
+    <span class="ch-lbl muted">{{ graphDomainInventoryProgress() }}</span>
+  }
+  @if (graphDomainError()) {
+    <span class="ch-lbl ch-error">{{ graphDomainError() }}</span>
+    <button class="ch-btn ch-btn-xs" [disabled]="graphDomainLoading()"
+            (click)="retryGraphDomainInventory()">
+      Inventar erneut laden
+    </button>
+  }
+  @if (selectedConnectionId() && status()?.status === 'ready') {
+    @for (entry of [
+      { mode: 'hubs', label: 'Hub-Artikel', values: hubDomains() },
+      { mode: 'categories', label: 'Kategorien', values: categoryDomains() },
+      { mode: 'clusters', label: 'Cluster', values: clusterDomains() }
+    ]; track entry.mode) {
+      @if (domainModeStatus(entry.mode) === 'ready') {
+        <select class="ch-sel" (change)="selectDomain(entry.mode, $any($event.target).value)">
+          <option value="">{{ entry.label }}…</option>
+          @for (item of entry.values; track item.id) { <option [value]="item.id">{{ item.label }}</option> }
+        </select>
+      } @else {
+        <button class="ch-btn" (click)="buildDomain(entry.mode)">+ {{ entry.label }}</button>
+      }
+    }
+    <input class="ch-sel" type="search" placeholder="Artikel suchen…" [value]="searchQuery()"
+      (input)="search($any($event.target).value)" />
+    @if (searchResults().length) {
+      <div class="ch-wg-tb-results">
+        @for (result of searchResults(); track result.slug) {
+          <button class="ch-wg-tb-result" (click)="expand(result.slug)">{{ result.title }}</button>
+        }
+      </div>
+    }
+  } @else if (status()?.status === 'not_built') {
+    <button class="ch-btn" (click)="build()">SQLite-Index aufbauen</button>
+  } @else if (status()?.status === 'building') {
+    <span class="ch-lbl muted"><span class="ch-dot-run"></span> Index wird aufgebaut…</span>
+  }
+  @if (loading()) { <span class="ch-lbl muted">Lädt…</span> }
+  @if (error()) { <span class="ch-lbl" style="color:#ef4444">{{ error() }}</span> }
+</div>
+
+@if (metadata() && graphMode() === 'code') {
+  <div class="ch-graph-info">
+    @if (fullGraphLoadState() === 'complete') {
+      <span>
+        Vollständig übertragener Scope: {{ loadedNodeCount() }} Knoten ·
+        alle {{ loadedEdgeCount() }} indexierten Scope-Relationen
+        ({{ scopeInternalEdgeCount() }} intern ·
+        {{ scopeUnresolvedEdgeCount() }} mit unbekanntem Endpunkt)
+      </span>
+      <span
+        [class.ch-cap-warn]="!fullGraphSemanticScopeComplete()"
+        [attr.data-testid]="fullGraphSemanticScopeComplete() ? 'graph-semantic-scope-complete' : 'graph-semantic-scope-warning'">
+        {{ semanticScopeNotice() }}
+      </span>
+    } @else {
+      <span>
+        Vorschaufenster: {{ loadedNodeCount() }} / {{ scopeNodeTotal() }} Knoten ·
+        {{ loadedEdgeCount() }} Kanten
+      </span>
+    }
+    <span>
+      Gesamtindex: {{ globalNodeTotal() }} Knoten · {{ globalEdgeTotal() }} Quellrelationen ·
+      {{ globalUnresolvedEdgeTotal() }} derzeit nicht renderbar (im staged/lossless Stream erhalten)
+    </span>
+    @if (selectedGraphDomain()) {
+      <span>Scope: {{ metadata()!['domain_scope_label'] || 'Domain' }}</span>
+    }
+    @if (graphDomainWindowStats(); as domainStats) {
+      <span>
+        Bereiche im Fenster: {{ domainStats.windowCount }} / {{ domainStats.scopeCount }}
+      </span>
+    }
+    @if (scopeBoundaryEdgeCount()) {
+      <span>
+        {{ scopeBoundaryEdgeCount() }} Boundary-Relationen nur gezählt, nicht im Scope-Graph enthalten
+      </span>
+    }
+    @if (canGrowGraphWindow()) {
+      <button class="ch-btn ch-btn-xs" (click)="growGraphWindow()">
+        Fenster erweitern (+{{ activeGraphLoadStep() }})
+      </button>
+    }
+    @if (!selectedGraphDomain() && fullGraphLoadState() === 'error') {
+      <button class="ch-btn ch-btn-xs" (click)="refreshGraphScopeAfterFullLoadError()">
+        Aktuellen Indexstand laden
+      </button>
+    } @else if (!selectedGraphDomain() && !fullGraphLoading() && fullGraphLoadState() !== 'complete') {
+      <button class="ch-btn ch-btn-xs" (click)="loadFullGraphScope()">
+        Gesamten Basisindex transportieren
+      </button>
+    }
+    @if (!selectedGraphDomain() && fullGraphLoadState() === 'complete') {
+      <button class="ch-btn ch-btn-xs" (click)="returnToGraphPreview()">
+        Zurück zur Vorschau
+      </button>
+    }
+    @if (graphWindowAtLimit()) {
+      <span class="ch-cap-warn">
+        {{ remainingScopeNodes() }} weitere Knoten bleiben im vollständigen staged/lossless
+        Datenstrom abrufbar und sind nicht gelöscht – für die 3D-Ansicht Domain/Subdomain enger wählen.
+      </span>
+    }
+  </div>
+}
+<div class="ch-graph-wrap">
+  @if (rawGraph() && (rawGraph().nodes?.length || rawGraph().entities?.length)) {
+    <app-graph-viewer [rawGraphData]="rawGraph()" [wikiIndexId]="selectedKnowledgeIndexId()" />
+  } @else if (!loading() && !fullGraphLoading()) {
+    <div class="ch-wg-empty-state">
+      <span>Kein Quellgraph im aktiven Projektindex.</span>
+    </div>
+  }
+</div>

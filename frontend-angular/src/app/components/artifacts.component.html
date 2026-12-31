@@ -1,0 +1,367 @@
+    <div class="row title-row">
+      <div>
+        <h2>Ergebnisse & Wissen</h2>
+        <p class="muted title-muted">{{ term('artifact').technicalLabel }} bedeutet hier: {{ term('artifact').hint }}</p>
+      </div>
+      <button class="secondary" (click)="refresh()" [disabled]="loadingList">Aktualisieren</button>
+    </div>
+
+    <div class="card mt-md">
+      <div class="row space-between">
+        <div>
+          <h3 class="no-margin">Artefakt hochladen</h3>
+          <p class="muted title-muted">Dateien als Ergebnis ablegen und optional einer Wissens-Collection zuordnen.</p>
+        </div>
+      </div>
+      <div class="row gap-md mt-sm">
+        <input
+          data-testid="artifact-collection-input"
+          [(ngModel)]="collectionName"
+          placeholder="Collection"
+          aria-label="Collection" />
+        <input
+          data-testid="artifact-file-input"
+          type="file"
+          (change)="onFileSelected($event)"
+          aria-label="Artifact-Datei" />
+        <button
+          data-testid="artifact-upload-btn"
+          class="primary"
+          (click)="upload()"
+          [disabled]="uploadBusy || !selectedFile">
+          Hochladen
+        </button>
+        <button
+          class="secondary"
+          (click)="indexSelectedCollection()"
+          [disabled]="collectionIndexBusy || !selectedCollectionId">
+          Collection indexieren
+        </button>
+      </div>
+    </div>
+
+    <div class="card mt-md">
+      <div class="row space-between">
+        <div>
+          <h3 class="no-margin">Execution Artifact Explorer</h3>
+          <p class="muted title-muted">Transparente Sicht auf Ergebnisse pro Aufgabe, Worker und Vorlage. {{ decisionExplanation('routing') }}</p>
+        </div>
+        <button class="secondary" (click)="loadArtifactFlow()" [disabled]="loadingArtifactFlow">Neu laden</button>
+      </div>
+
+      @if (loadingArtifactFlow) {
+        <app-ui-skeleton [count]="2" [lineCount]="4"></app-ui-skeleton>
+      } @else if (!artifactFlowItems().length) {
+        <div class="artifact-empty">Noch keine Ausfuehrungs-Artefakte im Orchestrierungsmodell vorhanden.</div>
+      } @else {
+        <div class="artifact-flow-grid mt-sm">
+          <div class="artifact-flow-group">
+            <strong>Nach Task</strong>
+            <div class="artifact-stack mt-sm">
+              @for (item of artifactFlowItems(); track item.item_id || item.task_id || $index) {
+                <div class="card card-light">
+                  <div class="row space-between">
+                    <strong>{{ item.task_title || item.task_id || 'Task' }}</strong>
+                    <span class="badge">{{ artifactCount(item) }} Artefakte</span>
+                  </div>
+                  <div class="muted font-sm mt-5">
+                    {{ item.assignment?.agent_name || item.worker_name || item.worker_url || 'Unbekannter Worker' }}
+                    @if (item.assignment?.template_name) {
+                      · {{ item.assignment.template_name }}
+                    }
+                  </div>
+                  <div class="artifact-flow-artifacts">
+                    @for (artifact of itemArtifacts(item); track artifact.artifact_id) {
+                      <button class="artifact-pill" (click)="selectArtifactBySummary(artifact)">{{ artifact.label || artifact.artifact_id }}</button>
+                    }
+                  </div>
+                  @if (itemWorkspaceFiles(item).length) {
+                    <div class="mt-sm">
+                      <div class="muted font-sm">Workspace-Dateien ({{ itemWorkspaceFiles(item).length }})</div>
+                      <div class="artifact-flow-files">
+                        @for (file of itemWorkspaceFiles(item); track file.workspace_relative_path + '-' + (file.worker_job_id || '') + '-' + (file.artifact_id || '')) {
+                          <button class="artifact-pill artifact-file" (click)="selectArtifactBySummary(file)">
+                            {{ file.workspace_relative_path }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="artifact-flow-group">
+            <strong>Nach Worker</strong>
+            <div class="artifact-stack mt-sm">
+              @for (group of artifactFlowWorkerGroups(); track group.worker_url || group.worker_name || $index) {
+                <div class="card card-light">
+                  <div class="row space-between">
+                    <strong>{{ group.worker_name || group.worker_url || 'Worker' }}</strong>
+                    <span class="badge">{{ (group.artifact_ids || []).length }} Artefakte</span>
+                  </div>
+                  <div class="artifact-flow-artifacts">
+                    @for (artifact of groupArtifacts(group); track artifact.artifact_id) {
+                      <button class="artifact-pill" (click)="selectArtifactBySummary(artifact)">{{ artifact.label || artifact.artifact_id }}</button>
+                    }
+                  </div>
+                  @if (workerWorkspaceFiles(group).length) {
+                    <div class="mt-sm">
+                      <div class="muted font-sm">Workspace-Dateien ({{ workerWorkspaceFiles(group).length }})</div>
+                      <div class="artifact-flow-files">
+                        @for (file of workerWorkspaceFiles(group); track file.workspace_relative_path + '-' + (file.worker_job_id || '') + '-' + (file.artifact_id || '')) {
+                          <button class="artifact-pill artifact-file" (click)="selectArtifactBySummary(file)">
+                            {{ file.workspace_relative_path }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="artifact-flow-group">
+            <strong>Nach Agent / Template</strong>
+            <div class="artifact-stack mt-sm">
+              @for (group of artifactFlowAssignmentGroups(); track group.assignment_key || $index) {
+                <div class="card card-light">
+                  <div class="row space-between">
+                    <strong>{{ assignmentLabel(group) }}</strong>
+                    <span class="badge">{{ (group.artifact_ids || []).length }} Artefakte</span>
+                  </div>
+                  <div class="muted font-sm mt-5">{{ group.role_name || 'Ohne Rolle' }}</div>
+                  <div class="artifact-flow-artifacts">
+                    @for (artifact of groupArtifacts(group); track artifact.artifact_id) {
+                      <button class="artifact-pill" (click)="selectArtifactBySummary(artifact)">{{ artifact.label || artifact.artifact_id }}</button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="card card-light mt-md">
+          <div class="row space-between">
+            <strong>Live Worker Workspace Explorer</strong>
+            @if (workspaceInspectorMeta()) {
+              <span class="badge">{{ workspaceInspectorMeta()?.file_count || 0 }} Dateien</span>
+            }
+          </div>
+          @if (!workspaceCandidates().length) {
+            <div class="muted mt-sm">Keine Worker-Runs mit Subtask-ID verfuegbar.</div>
+          } @else {
+            <div class="workspace-inspector-controls mt-sm">
+              <label class="label-no-margin">
+                <span class="muted font-sm">Worker-Run</span>
+                <select [ngModel]="selectedWorkspaceRunKey" (ngModelChange)="selectedWorkspaceRunKey = $event; workspaceSelectionChanged()">
+                  @for (candidate of workspaceCandidates(); track candidate.key) {
+                    <option [ngValue]="candidate.key">{{ workspaceRunLabel(candidate) }}</option>
+                  }
+                </select>
+              </label>
+              <label class="label-no-margin">
+                <span class="muted font-sm">Ansicht</span>
+                <div class="row gap-sm mt-5">
+                  <input type="checkbox" [ngModel]="workspaceTrackedOnly" (ngModelChange)="workspaceTrackedOnly = !!$event; workspaceSelectionChanged()" />
+                  <span>Nur Projektdateien zeigen (ohne interne Ergebnisablage)</span>
+                </div>
+              </label>
+              <button class="secondary" (click)="loadSelectedWorkspaceFiles()" [disabled]="workspaceLoading">
+                {{ workspaceLoading ? 'Lade...' : 'Workspace laden' }}
+              </button>
+            </div>
+            @if (workspaceLoadError) {
+              <div class="muted mt-sm danger">{{ workspaceLoadError }}</div>
+            }
+            @if (workspaceInspectorMeta()) {
+              <div class="muted font-sm mt-sm">
+                {{ workspaceInspectorMeta()?.workspace_dir }}
+                @if (workspaceInspectorMeta()?.truncated) {
+                  · gekuerzt auf {{ workspaceInspectorMeta()?.max_entries || '-' }} Eintraege
+                }
+              </div>
+            }
+            @if (workspaceTreeLines().length) {
+              <div class="workspace-tree">
+                @for (line of workspaceTreeLines(); track line.type + ':' + line.path) {
+                  <div class="workspace-tree-line" [class.dir]="line.type === 'dir'" [style.paddingLeft.px]="8 + (line.depth * 16)">
+                    <span class="workspace-tree-name">{{ line.name }}</span>
+                    @if (line.type === 'file') {
+                      <span class="workspace-tree-meta">{{ line.size_bytes || 0 }} B</span>
+                    }
+                  </div>
+                }
+              </div>
+            } @else if (!workspaceLoading && workspaceInspectorMeta()) {
+              <div class="muted mt-sm">Keine Dateien im aktuellen Workspace gefunden.</div>
+            }
+          }
+        </div>
+      }
+    </div>
+
+    <div class="artifact-layout mt-md">
+      <div class="card">
+        <div class="row space-between">
+          <h3 class="no-margin">Ergebnisse</h3>
+          <span class="badge">{{ artifacts.length }}</span>
+        </div>
+        @if (loadingList) {
+          <app-ui-skeleton [count]="3" [lineCount]="3"></app-ui-skeleton>
+        } @else if (!artifacts.length) {
+          <div class="artifact-empty">Noch keine Artefakte vorhanden.</div>
+        } @else {
+          <div class="artifact-list mt-sm">
+            @for (artifact of artifacts; track artifact.id) {
+              <button class="artifact-item" [class.active]="artifact.id === selectedArtifactId" (click)="selectArtifact(artifact.id)" data-testid="artifact-list-item">
+                <div class="row space-between">
+                  <strong>{{ artifact.latest_filename || artifact.id }}</strong>
+                  <span class="badge">{{ artifact.status }}</span>
+                </div>
+                <div class="artifact-meta">
+                  <span>{{ artifact.latest_media_type || 'unknown' }}</span>
+                  <span>{{ artifact.size_bytes || 0 }} bytes</span>
+                  <span>{{ artifact.created_by || 'system' }}</span>
+                </div>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="card">
+        @if (loadingDetail) {
+          <app-ui-skeleton [count]="1" [lineCount]="6"></app-ui-skeleton>
+        } @else if (!selectedArtifact) {
+          <div class="artifact-empty">Waehle links ein Ergebnis aus, um Versionen, Extraktion und RAG-Index zu sehen.</div>
+        } @else {
+          <div class="row space-between">
+            <div>
+              <h3 class="no-margin">{{ selectedArtifact.artifact?.latest_filename || selectedArtifact.artifact?.id }}</h3>
+              <div class="artifact-meta">
+                <span class="artifact-pill">{{ selectedArtifact.artifact?.status }}</span>
+                <span class="artifact-pill">{{ selectedArtifact.artifact?.latest_media_type || 'unknown' }}</span>
+                <span class="artifact-pill">{{ selectedArtifact.artifact?.size_bytes || 0 }} bytes</span>
+              </div>
+            </div>
+            <div class="artifact-actions">
+              <button class="secondary" (click)="extractSelected()" [disabled]="extractBusy" data-testid="artifact-extract-btn">
+                {{ extractBusy ? 'Extrahiere...' : 'Extraktion starten' }}
+              </button>
+              <label class="label-no-margin">
+                <span class="muted font-sm">Profil</span>
+                <select [(ngModel)]="selectedArtifactProfileName">
+                  @for (profile of knowledgeProfiles; track profile.name) {
+                    <option [value]="profile.name">{{ profile.label }}</option>
+                  }
+                </select>
+              </label>
+              <button class="secondary" (click)="indexSelected()" [disabled]="indexBusy || !selectedArtifactId">
+                {{ indexBusy ? 'Indexiere...' : 'RAG-Index bauen' }}
+              </button>
+              <button class="secondary" (click)="loadSelectedRagDetails()" [disabled]="previewBusy || !selectedArtifactId">
+                {{ previewBusy ? 'Lade Preview...' : 'Preview neu laden' }}
+              </button>
+            </div>
+          </div>
+
+          <app-summary-panel
+            class="block mt-md"
+            title="Artifact Summary"
+            summary="Kompakte Sicht auf Versionen, Extraktion, Wissenslinks und RAG-Index."
+            [metrics]="selectedArtifactSummaryMetrics()"
+            [columns]="3"
+          ></app-summary-panel>
+
+          <div class="artifact-section">
+            <h4>Extrahierte Inhalte</h4>
+            @if (selectedArtifact.extracted_documents?.length) {
+              @for (doc of selectedArtifact.extracted_documents; track doc.id) {
+                <div class="card card-light mt-sm">
+                  <div class="row space-between">
+                    <strong>{{ doc.extraction_mode }}</strong>
+                    <span class="badge">{{ doc.extraction_status }}</span>
+                  </div>
+                  @if (doc.text_content) {
+                    <pre class="artifact-pre">{{ doc.text_content }}</pre>
+                  } @else {
+                    <div class="muted">Kein Textinhalt vorhanden. Nur Metadaten oder Raw-only.</div>
+                  }
+                </div>
+              }
+            } @else {
+              <div class="muted">Noch keine extrahierten Dokumente vorhanden.</div>
+            }
+          </div>
+
+          <div class="artifact-section">
+            <h4>RAG Preview</h4>
+            @if (artifactRagPreview) {
+              <div class="artifact-grid-2">
+                <div class="card card-light">
+                  <div class="muted">Manifest</div>
+                  <table class="artifact-preview-table mt-sm">
+                    <tr><td>Profil</td><td>{{ artifactRagPreview.knowledge_index?.profile_name || 'default' }}</td></tr>
+                    <tr><td>Dateien</td><td>{{ artifactRagPreview.manifest?.file_count || 0 }}</td></tr>
+                    <tr><td>Index-Records</td><td>{{ artifactRagPreview.manifest?.index_record_count || 0 }}</td></tr>
+                    <tr><td>Detail-Records</td><td>{{ artifactRagPreview.manifest?.detail_record_count || 0 }}</td></tr>
+                    <tr><td>Relationen</td><td>{{ artifactRagPreview.manifest?.relation_record_count || 0 }}</td></tr>
+                  </table>
+                </div>
+                <div class="card card-light">
+                  <div class="muted">Index Preview</div>
+                  @if (artifactRagPreview.preview?.index?.length) {
+                    <div class="artifact-stack mt-sm">
+                      @for (entry of artifactRagPreview.preview.index; track $index) {
+                        <div>
+                          <strong>{{ entry.title || entry.name || entry.kind || 'record' }}</strong>
+                          <div class="muted font-sm">{{ entry.file || entry.path || 'unknown source' }}</div>
+                        </div>
+                      }
+                    </div>
+                  } @else {
+                    <div class="muted mt-sm">Noch keine Preview-Daten vorhanden.</div>
+                  }
+                </div>
+              </div>
+            } @else {
+              <div class="muted">Noch kein RAG-Preview geladen.</div>
+            }
+          </div>
+
+          <div class="artifact-section">
+            <app-table-shell
+              title="Versionen"
+              subtitle="Alle gespeicherten Versionen dieses Artefakts."
+              [empty]="!selectedArtifact.versions?.length"
+              emptyTitle="Keine Versionsdaten vorhanden"
+            >
+                <table class="standard-table table-min-600">
+                  <thead>
+                    <tr class="card-light">
+                      <th>Version</th>
+                      <th>Datei</th>
+                      <th>Media Type</th>
+                      <th>SHA256</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (version of selectedArtifact.versions; track version.id) {
+                      <tr>
+                        <td>{{ version.version_number }}</td>
+                        <td>{{ version.original_filename }}</td>
+                        <td>{{ version.media_type }}</td>
+                        <td class="font-mono font-sm">{{ version.sha256 }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+            </app-table-shell>
+          </div>
+        }
+      </div>
+    </div>

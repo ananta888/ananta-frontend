@@ -1,0 +1,302 @@
+@if (mode === 'runtime-readonly') {
+  @if (selectedStep(); as step) {
+    <div class="vpe-inspector"><div class="vpe-panel-title">{{ step.label }}</div>
+      <div>Typ: {{ step.kind }}</div>
+      @if (runtimeOverlay?.steps?.[step.id]; as runtime) {
+        <div>Status: {{ runtime.status }}</div><div>Start: {{ runtime.started_at || '–' }}</div><div>Ende: {{ runtime.finished_at || '–' }}</div>
+        <div>Dauer: {{ runtime.duration_ms || '–' }} ms</div><div>Provider: {{ runtime.selected_provider_id || '–' }}</div><div>Modell: {{ runtime.selected_model || '–' }}</div>
+        @if(runtime.error){<div class="err">{{runtime.error}}</div>}
+        <button (click)="traceRequested.emit({runId:runtimeOverlay!.run_id,stepId:step.id})">Trace anzeigen</button>
+      }
+      <app-vp-training-node-extension [step]="step" [runtimeOverlay]="runtimeOverlay" />
+    </div>
+  }
+} @else {
+<!-- step inspector -->
+@if (selectedStep()) {
+  <div class="vpe-inspector">
+    <div class="vpe-panel-title">Schritt</div>
+
+    <label class="vpe-label">Typ
+      @if (selectedDefinition()) {
+        <select class="vpe-input" [ngModel]="selectedStep()!.kind" (ngModelChange)="onKindChange($event)">
+          @for (g of kindGroups(); track g.group) {
+            <optgroup [label]="g.group">
+              @for (k of g.kinds; track k.id) {
+                <option [value]="k.id">{{ k.label }}{{ kindOptionSuffix(k) }}</option>
+              }
+            </optgroup>
+          }
+        </select>
+      } @else {
+        <span class="vpe-input" aria-readonly="true">{{ selectedStep()!.kind }}</span>
+      }
+    </label>
+    @if (selectedDefinition(); as definition) {
+      <div class="vpe-schema-summary">
+        <strong>{{ definition.label }}</strong>
+        <p>{{ definition.purpose }}</p>
+        @if (!definition.supported) { <div class="vpe-warn-note">Unbekannter oder nicht unterstützter Node-Kind. Vorhandene Daten bleiben erhalten.</div> }
+        <button type="button" class="vpe-btn-xs" [attr.aria-pressed]="expertMode()"
+                (click)="expertMode.set(!expertMode())">{{ expertMode() ? 'Einfach-Modus' : 'Expertenmodus' }}</button>
+      </div>
+      <div class="vpe-schema-fields">
+        @for (field of definitionFields(); track field.path) {
+          @if (fieldVisible(field) && (field.essential !== false || expertMode())) {
+            <app-vp-node-field-renderer [field]="field" [value]="fieldValue(field)"
+              [required]="fieldRequired(field)" [options]="fieldOptions(field)"
+              [optionState]="resourceOptionState(field)" [usesOptionProvider]="fieldUsesOptionProvider(field)"
+              [issues]="fieldIssues(field)" [artifactKinds]="artifactKinds"
+              (valueChanged)="setFieldValue(field, $event)" (refreshRequested)="refreshResourceOptions(field)" />
+          }
+        }
+      </div>
+      @if (expertMode()) {
+        <details class="vpe-canonical-json"><summary>Kanonisches Node-JSON (nur lesbar)</summary>
+          <pre class="vpe-code">{{ selectedStepJson() }}</pre>
+        </details>
+      }
+    } @else {
+      <div class="vpe-warn-note">Keine Registry-Definition verfügbar. Der Node wird verlustfrei und nur lesbar im Kompatibilitätsmodus angezeigt.</div>
+      <pre class="vpe-code">{{ selectedStepJson() }}</pre>
+    }
+
+    @if (selectedDefinition()?.capabilityFlags?.supportsModelRouting) {
+    <div class="vpe-meta-section">
+      <div class="vpe-panel-title">Model Routing</div>
+      <label class="vpe-label">Modellrolle
+        <input class="vpe-input" [ngModel]="stepRouting().model_role || ''"
+               (ngModelChange)="setStepRoutingField('model_role', $event)" placeholder="any" />
+      </label>
+      <label class="vpe-label">Profilpräferenz
+        <select class="vpe-input" [ngModel]="stepRouting().preferred_profile_id || ''"
+                (ngModelChange)="setStepRoutingField('preferred_profile_id', $event)">
+          <option value="">Graph-Default</option>
+          @for (p of modelProfiles(); track p.profile_id) {
+            <option [value]="p.profile_id">
+              {{ p.profile_id }} ({{ p.provider_id }} / {{ p.cost_class || 'n/a' }})
+            </option>
+          }
+        </select>
+      </label>
+      <label class="vpe-label">Fallback-Gruppe
+        <select class="vpe-input" [ngModel]="stepRouting().fallback_group_id || ''"
+                (ngModelChange)="setStepRoutingField('fallback_group_id', $event)">
+          <option value="">Graph-Default</option>
+          @for (groupId of fallbackGroupIds(); track groupId) {
+            <option [value]="groupId">{{ groupId }}</option>
+          }
+        </select>
+      </label>
+      <label class="vpe-label">Tool-Modus
+        <select class="vpe-input" [ngModel]="stepRouting().tool_calling_mode || ''"
+                (ngModelChange)="setStepRoutingField('tool_calling_mode', $event)">
+          <option value="">Profil-Default</option>
+          <option value="native_tools">native_tools</option>
+          <option value="prompt_json">prompt_json</option>
+          <option value="both">both</option>
+          <option value="none">none</option>
+        </select>
+      </label>
+      <label class="vpe-label vpe-checkbox">
+        <input type="checkbox" [ngModel]="!!stepRouting().requires_json"
+               (ngModelChange)="setStepRoutingField('requires_json', $event)" />
+        JSON erforderlich
+      </label>
+      <label class="vpe-label vpe-checkbox">
+        <input type="checkbox" [ngModel]="!!stepRouting().requires_tools"
+               (ngModelChange)="setStepRoutingField('requires_tools', $event)" />
+        Tools erforderlich
+      </label>
+      <label class="vpe-label vpe-checkbox">
+        <input type="checkbox" [ngModel]="!!stepRouting().allow_cloud"
+               (ngModelChange)="setStepRoutingField('allow_cloud', $event)" />
+        Cloud erlauben
+      </label>
+      <label class="vpe-label">Max. Step-Kosten
+        <input class="vpe-input" type="number" min="0" step="0.001"
+               [ngModel]="stepRouting().max_estimated_cost ?? null"
+               (ngModelChange)="setStepRoutingField('max_estimated_cost', $event === null ? undefined : +$event)" />
+      </label>
+      <div class="vpe-label">Kontext-Notfallkette
+        @for (strategy of recoveryStrategyOptions; track strategy) {
+          <label class="vpe-label vpe-checkbox">
+            <input type="checkbox" [ngModel]="recoveryStrategyEnabled(strategy)"
+                   (ngModelChange)="toggleRecoveryStrategy(strategy, $event)" />
+            {{ strategy }}
+          </label>
+        }
+        <small>Feste sichere Reihenfolge. Der Hub führt aus; ein Worker erzeugt keine Aufgaben selbst.</small>
+      </div>
+      <label class="vpe-label vpe-checkbox">
+        <input type="checkbox" [ngModel]="stepRouting().require_approval_for_generated_plan !== false"
+               [disabled]="recoveryStrategyEnabled('segment_planning') || recoveryStrategyEnabled('propose_task_plan')"
+               (ngModelChange)="setStepRoutingField('require_approval_for_generated_plan', $event)" />
+        LLM-Teilplan vor Übernahme freigeben
+      </label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="vpe-btn-xs" (click)="clearStepRouting()">vom Graph übernehmen</button>
+        <button class="vpe-btn-xs" (click)="applyModelRoutingPreset('local')">billig lokal</button>
+        <button class="vpe-btn-xs" (click)="applyModelRoutingPreset('cheap_cloud')">billig Cloud</button>
+        <button class="vpe-btn-xs" (click)="applyModelRoutingPreset('strong')">stärker</button>
+      </div>
+      @if (stepRouting().allow_cloud) {
+        <div class="vpe-warn-note">Cloud-Override aktiv; Secret-Kontext wird weiterhin backendseitig blockiert.</div>
+      }
+      @if (stepRouting().context_recovery_strategies?.length) {
+        <div class="vpe-warn-note">Kontext-Notfallkette ist Hub-gesteuert und wird mit jedem Schritt auditiert.</div>
+      }
+    </div>
+    }
+
+    <!-- Runtime-Truth Inspector (VPUI-001) -->
+    @if (selectedStepKindInfo()) {
+      <div class="vpe-rt-panel">
+        <div class="vpe-rt-row">
+          <span class="vpe-rt-badge" [class]="'vpe-badge-' + (selectedStepKindInfo()!.implementation_status || 'unknown')">
+            {{ selectedStepKindInfo()!.implementation_status || '?' }}
+          </span>
+          @if ((selectedStepKindInfo()!.implementation_state || '') !== 'wired_and_executable') {
+            <span class="vpe-rt-badge vpe-badge-not-exec" title="{{ selectedStepKindInfo()!.implementation_state }}">
+              nicht ausführbar
+            </span>
+          }
+          @if (selectedStepKindInfo()!.uses_llm) {
+            <span class="vpe-rt-badge vpe-badge-llm" title="Ruft LLM API auf">LLM</span>
+          }
+          @if (selectedStepKindInfo()!.uses_network) {
+            <span class="vpe-rt-badge vpe-badge-net" title="Macht Netzwerk-Anfragen">Net</span>
+          }
+          @if (selectedStepKindInfo()!.deterministic) {
+            <span class="vpe-rt-badge vpe-badge-det" title="Deterministisch">det</span>
+          }
+        </div>
+        @if (selectedStepKindInfo()!.backend_service) {
+          <div class="vpe-rt-detail">
+            <span class="vpe-rt-key">Backend:</span> {{ selectedStepKindInfo()!.backend_service }}
+          </div>
+        }
+        @if ((selectedStepKindInfo()!.side_effects || []).length > 0) {
+          <div class="vpe-rt-detail">
+            <span class="vpe-rt-key">Side-Effects:</span> {{ (selectedStepKindInfo()!.side_effects || []).join(', ') }}
+          </div>
+        }
+        @if (selectedStepKindInfo()!.risk_level && selectedStepKindInfo()!.risk_level !== 'none') {
+          <div class="vpe-rt-detail vpe-rt-risk-{{ selectedStepKindInfo()!.risk_level }}">
+            <span class="vpe-rt-key">Risiko:</span> {{ selectedStepKindInfo()!.risk_level }}
+          </div>
+        }
+        @if ((selectedStepKindInfo()!.legacy_aliases || []).length > 0) {
+          <div class="vpe-rt-detail" style="opacity:0.7;font-size:10px">
+            Legacy-Namen: {{ (selectedStepKindInfo()!.legacy_aliases || []).join(', ') }}
+          </div>
+        }
+      </div>
+    }
+
+    <!-- Non-schema training UX is isolated in a focused extension renderer. -->
+    <app-vp-training-node-extension [step]="selectedStep()!" [runtimeOverlay]="runtimeOverlay" />
+
+    <!-- policy hints -->
+    @if (selectedStep()!.policy_hints.length) {
+      <div class="vpe-hints">
+        @for (h of selectedStep()!.policy_hints; track h) {
+          <span class="vpe-hint-chip">{{ h }}</span>
+        }
+      </div>
+    }
+  </div>
+}
+
+<!-- edge inspector -->
+@if (selectedEdge()) {
+  <div class="vpe-inspector">
+    <div class="vpe-panel-title">Kante</div>
+    <label class="vpe-label">Label
+      <input class="vpe-input" [ngModel]="selectedEdge()!.label"
+             (ngModelChange)="setEdgeLabel($event)" placeholder="optional" />
+    </label>
+    <label class="vpe-label">Bedingung
+      <select class="vpe-input" [ngModel]="selectedEdge()!.condition.kind"
+              (ngModelChange)="setEdgeConditionKind($event)">
+        @for (k of edgeKinds; track k) { <option [value]="k">{{ k }}</option> }
+      </select>
+    </label>
+
+    @if (selectedEdge()!.condition.kind === 'back_edge') {
+      <div class="vpe-meta-section">
+        <label class="vpe-label">Loop-Art
+          <select class="vpe-input" [ngModel]="selectedEdge()!.condition.loop_policy?.kind || 'fixed'"
+                  (ngModelChange)="setLoopPolicy('kind', $event)">
+            <option value="none">none</option>
+            <option value="fixed">fixed</option>
+            <option value="while">while</option>
+            <option value="until">until</option>
+          </select>
+        </label>
+        @if (selectedEdge()!.condition.loop_policy?.kind !== 'none') {
+          <label class="vpe-label">Max. Iterationen
+            <input class="vpe-input" type="number" min="1" max="20"
+                   [ngModel]="selectedEdge()!.condition.loop_policy?.max_iterations ?? 3"
+                   (ngModelChange)="setLoopPolicy('max_iterations', +$event)" />
+          </label>
+        }
+        @if (selectedEdge()!.condition.loop_policy?.kind === 'while' || selectedEdge()!.condition.loop_policy?.kind === 'until') {
+          <label class="vpe-label">Bedingung (Python-Ausdruck)
+            <input class="vpe-input"
+                   [ngModel]="selectedEdge()!.condition.loop_policy?.condition"
+                   (ngModelChange)="setLoopPolicy('condition', $event)"
+                   placeholder="z.B. output.evolved==True" />
+          </label>
+          @if (!selectedEdge()!.condition.loop_policy?.condition) {
+            <div class="vpe-inline-err">Bedingung erforderlich für while/until</div>
+          }
+        }
+        <label class="vpe-label">Break on Output (optional)
+          <input class="vpe-input"
+                 [ngModel]="selectedEdge()!.condition.loop_policy?.break_on_output"
+                 (ngModelChange)="setLoopPolicy('break_on_output', $event || undefined)"
+                 placeholder="Artifact-Name, der Schleife beendet" />
+        </label>
+      </div>
+    }
+
+    @if (selectedEdge()!.condition.kind === 'expression') {
+      <label class="vpe-label">Ausdruck
+        <input class="vpe-input" [ngModel]="selectedEdge()!.condition.expression"
+               (ngModelChange)="setEdgeExpression($event)"
+               placeholder="z.B. output.score > 0.8" />
+      </label>
+      @if (expressionError()) {
+        <div class="vpe-inline-err">{{ expressionError() }}</div>
+      }
+    }
+
+    @if (selectedEdge()!.condition.kind === 'on_output') {
+      <label class="vpe-label">Artifact-Name
+        <input class="vpe-input" [ngModel]="selectedEdge()!.condition.output_name"
+               (ngModelChange)="setEdgeOutputName($event)"
+               placeholder="z.B. test_results" />
+      </label>
+    }
+
+    <div class="vpe-edge-info">
+      {{ stepLabel(selectedEdge()!.source) }} → {{ stepLabel(selectedEdge()!.target) }}
+    </div>
+  </div>
+}
+
+<!-- agent library -->
+<div class="vpe-library">
+  <div class="vpe-panel-title">Agent Library</div>
+  @for (p of skillProfiles(); track p.id) {
+    <div class="vpe-lib-item" (click)="applyProfile(p.id)" [title]="p.description">
+      <span class="vpe-lib-name">{{ p.name }}</span>
+      <span class="vpe-lib-role">{{ p.role }}</span>
+      <div class="vpe-lib-tags">
+        @for (t of p.tags; track t) { <span class="vpe-lib-tag">{{ t }}</span> }
+      </div>
+    </div>
+  }
+</div>
+}
