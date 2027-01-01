@@ -81,6 +81,11 @@
       "mode": "100644",
       "sha256": "d9e14f9b5e13ed5d3ae150fcf68f854fd3824bcf6eee87adb26c31585383bc0b"
     },
+    "frontend-angular/scripts/test-strategy-game-browser.mjs": {
+      "blob": "239f2f0c46ecc1565259521cc96b8412b8ce9a05",
+      "mode": "100644",
+      "sha256": "d376abd05ef5d1facc78501eb4086e9e80e3ca87fb939e2fef68bf6b052df3b1"
+    },
     "frontend-angular/src/ananta-theme.css": {
       "blob": "b5429b3cd411863e0543dea9df169055633e56cd",
       "mode": "100644",
