@@ -45,6 +45,12 @@
       "mode": "100644",
       "sha256": "cc10855cffa40c846f17200a7ab3da849bc45b5cae43cfc58e889a6441cfd7c0"
     },
+    "frontend-angular/scripts/e2e-cleanup-selftest.js": {
+      "blob": "9bdfd1ae89f6e5bf25c584035c19bc86aca879f0",
+      "change": "Read-only E2E cleanup audit 5db1a3aee6e5b99a3024f4ac00b7694449aef45b4493bade81e889b9f3ad02d2",
+      "mode": "100644",
+      "sha256": "afbb3bd73db894d86784fa24a5976a10ab6b604cb7d0a2bc15dc0b40a0c24a63"
+    },
     "frontend-angular/src/ananta-theme.css": {
       "blob": "b5429b3cd411863e0543dea9df169055633e56cd",
       "mode": "100644",
