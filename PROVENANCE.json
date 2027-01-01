@@ -63,6 +63,12 @@
       "mode": "100644",
       "sha256": "781276049503daa5e5f428d1cceba44274154f162f1d70ae7bd365b6fc2ced77"
     },
+    "frontend-angular/scripts/start-e2e-backend.js": {
+      "blob": "e28d74d31af17514a96a2bff3117789f1f8b0b74",
+      "change": "Offline backend configuration c8fd6c77e66d55a31378a9952befc34f59bb93ee1b438429c8c632faffcf831b",
+      "mode": "100644",
+      "sha256": "08350e8e1a4d31b1b1918b3664b58f0cf1f78753a6777944b3be052f80f23882"
+    },
     "frontend-angular/scripts/stop-e2e-backend.js": {
       "blob": "2f8bb4bff392ad22631844f877eeb6f524404463",
       "change": "Read-only backend PID marker 718eb5b35d326c5f239f4bf6afe73eac5b59b35aae2099a6d0c210374c830948",
