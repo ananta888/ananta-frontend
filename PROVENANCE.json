@@ -51,6 +51,12 @@
       "mode": "100644",
       "sha256": "afbb3bd73db894d86784fa24a5976a10ab6b604cb7d0a2bc15dc0b40a0c24a63"
     },
+    "frontend-angular/scripts/run-e2e-lite.js": {
+      "blob": "4cd4dc46b3050041f426f1d674f3950177560a1f",
+      "change": "Offline E2E Lite report bf36f2cbb5afac5b3f67ded50ef8a5ff4e41c1793fd398e52c7ae1da39b08d65",
+      "mode": "100644",
+      "sha256": "781276049503daa5e5f428d1cceba44274154f162f1d70ae7bd365b6fc2ced77"
+    },
     "frontend-angular/src/ananta-theme.css": {
       "blob": "b5429b3cd411863e0543dea9df169055633e56cd",
       "mode": "100644",
