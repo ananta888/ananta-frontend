@@ -5577,6 +5577,12 @@
       "mode": "100644",
       "sha256": "9f26ba3b6ab820d76a19a8b816b723df89df4988052b709db79c388fe905a666"
     },
+    "scripts/spa_static_server.py": {
+      "blob": "d7e4deaf82599ab88e69a4261a14c8c4c09cab0e",
+      "change": "SPA confinement 0f4d1fae9fb4fa3c6cf3152664f8d658e6e20ddbf35033415e2707af96228e2c",
+      "mode": "100644",
+      "sha256": "3b364ba22fa716e9a9df0c2ffcb3254f9c95ea75a341bf17732a88f6abe3c24c"
+    },
     "tests/contracts/sfu_broadcast/corpus.v1.json": {
       "blob": "6308def038fcd699e6339e85f772342876087868",
       "mode": "100644",
@@ -5671,6 +5677,12 @@
       "blob": "002040a6d6143f42d53fbc47acff89237340d164",
       "mode": "100644",
       "sha256": "4d4ee8bb4c525d915580ed62b5fca90a38bdb17e7bcf2bd5520bbdfdc39ed30a"
+    },
+    "tests/test_spa_static_server.py": {
+      "blob": "4ed7f3e7264011d34b3dc934377fa56725c6c2ee",
+      "change": "SPA confinement fff41c2a32c321b3df40456c38cdec979349ac6f2067178ee81744940242cd7d",
+      "mode": "100644",
+      "sha256": "50c9afb1647469fbfbaea395b565221c621b1e04f584340bffec247b775943b5"
     },
     "web/www/404.html": {
       "blob": "c153d9e1535d76ec3af92b717b1fe34dc460ae00",
