@@ -51,6 +51,12 @@
       "mode": "100644",
       "sha256": "afbb3bd73db894d86784fa24a5976a10ab6b604cb7d0a2bc15dc0b40a0c24a63"
     },
+    "frontend-angular/scripts/run-e2e-compose.js": {
+      "blob": "df45bb31a3ba781a4535418429620b572141728a",
+      "change": "Offline E2E Compose configuration e5dba7bd8f7af43349d64a51157e2c9330e579446cfbea231d645767eeeab2a2",
+      "mode": "100644",
+      "sha256": "3649335eb5edb5940552e007f2848df335d75c9d330a67ad65434e020c4fe123"
+    },
     "frontend-angular/scripts/run-e2e-lite.js": {
       "blob": "4cd4dc46b3050041f426f1d674f3950177560a1f",
       "change": "Offline E2E Lite report bf36f2cbb5afac5b3f67ded50ef8a5ff4e41c1793fd398e52c7ae1da39b08d65",
