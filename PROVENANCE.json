@@ -63,6 +63,12 @@
       "mode": "100644",
       "sha256": "781276049503daa5e5f428d1cceba44274154f162f1d70ae7bd365b6fc2ced77"
     },
+    "frontend-angular/scripts/stop-e2e-frontend.js": {
+      "blob": "3c36cf600d90192fe073824998b46c6ba033cb24",
+      "change": "Read-only frontend PID marker abd9faa2b16595aebbf5236adac28eb6fea390fbbe5c2ecf2025bfa00bc16576",
+      "mode": "100644",
+      "sha256": "d9e14f9b5e13ed5d3ae150fcf68f854fd3824bcf6eee87adb26c31585383bc0b"
+    },
     "frontend-angular/src/ananta-theme.css": {
       "blob": "b5429b3cd411863e0543dea9df169055633e56cd",
       "mode": "100644",
